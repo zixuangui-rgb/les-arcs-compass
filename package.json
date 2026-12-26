@@ -1,0 +1,36 @@
+{
+  "name": "les-arcs-compass",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "ArcCompass — Warm Alpine Cartography, Skill-Safe Routing & Mixed-Squad Companion for Les Arcs / UCPA 1600",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "fetch:osm": "npx tsx scripts/fetch-les-arcs-osm.ts",
+    "build:graph": "npx tsx scripts/build-ski-graph.ts",
+    "validate:graph": "npx tsx scripts/validate-ski-graph.ts"
+  },
+  "dependencies": {
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.4",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@vitejs/plugin-react": "^4.4.1",
+    "tailwindcss": "^4.1.4",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vite-plugin-pwa": "^1.0.0",
+    "vitest": "^3.1.3"
+  }
+}

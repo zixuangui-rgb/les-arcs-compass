@@ -1,0 +1,16 @@
+@import "tailwindcss";
+
+:root {
+  --bg-parchment: #F7F4EE;
+  --ink-slate: #17212B;
+  --accent-aiguille: #D95D39;
+}
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+  background-color: var(--bg-parchment);
+  color: var(--ink-slate);
+  font-family: 'Plus Jakarta Sans', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
