@@ -12,14 +12,14 @@ export default defineConfig(({ command }) => {
       react(),
       tailwindcss(),
       VitePWA({
-        registerType: 'autoUpdate',
+        registerType: 'prompt',
         includeAssets: ['favicon.svg', 'apple-touch-icon.svg'],
         manifest: {
-          name: 'ArcCompass · Les Arcs 雪境罗盘',
+          name: 'ArcCompass · Les Arcs',
           short_name: 'ArcCompass',
-          description: 'Les Arcs × UCPA 1600 移动端雪道罗盘、水平护航导航与混合小队协同助手',
-          theme_color: '#F7F4EE',
-          background_color: '#F7F4EE',
+          description: '看懂山，分头滑，一起回 — Les Arcs × UCPA 1600 离线雪场地图与路线参考',
+          theme_color: '#F6F2E9',
+          background_color: '#F6F2E9',
           display: 'standalone',
           orientation: 'portrait',
           scope: base,
@@ -29,7 +29,13 @@ export default defineConfig(({ command }) => {
               src: 'favicon.svg',
               sizes: 'any',
               type: 'image/svg+xml',
-              purpose: 'any maskable'
+              purpose: 'any'
+            },
+            {
+              src: 'apple-touch-icon.svg',
+              sizes: '180x180',
+              type: 'image/svg+xml',
+              purpose: 'maskable'
             }
           ]
         },

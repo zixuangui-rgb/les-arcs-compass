@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "ArcCompass — Warm Alpine Cartography, Skill-Safe Routing & Mixed-Squad Companion for Les Arcs / UCPA 1600",
+  "description": "ArcCompass — 看懂山，分头滑，一起回 | Offline-first Alpine topo map, skill-capped routing & mixed-group meetup planner for Les Arcs / UCPA 1600",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
