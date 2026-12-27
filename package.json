@@ -11,9 +11,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "fetch:osm": "npx tsx scripts/fetch-les-arcs-osm.ts",
     "build:graph": "npx tsx scripts/build-ski-graph.ts",
-    "validate:graph": "npx tsx scripts/validate-ski-graph.ts"
+    "build:topo": "python3 scripts/generate-topo-and-dem.py",
+    "build:icons": "python3 scripts/render-icons.py"
   },
   "dependencies": {
     "react": "^19.1.0",
