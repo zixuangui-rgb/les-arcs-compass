@@ -1,0 +1,51 @@
+{
+ "bytes": {
+  "core-height-512.png": 193865,
+  "core-maps-512.png": 99085,
+  "core-normal-768.png": 309067,
+  "outer-height-256.png": 12375,
+  "outer-shade-256.png": 14104,
+  "terrain-meta.json": 8897
+ },
+ "totalBytes": 637393,
+ "limitBytes": 650000,
+ "normalSize": 768,
+ "checks": [
+  {
+   "check": "Aiguille Rouge = 3,226 m",
+   "pass": true,
+   "measured": "3226.2 m"
+  },
+  {
+   "check": "Mont Pourri = 3,779 m",
+   "pass": true,
+   "measured": "3779.1 m"
+  },
+  {
+   "check": "18 peaks at or above survey - 1 m",
+   "pass": true,
+   "measured": "18 peaks, 17 restored, short: none"
+  },
+  {
+   "check": "alpha >= 128",
+   "pass": true,
+   "measured": "min 128"
+  },
+  {
+   "check": "normal G = 0",
+   "pass": true,
+   "measured": "max 0"
+  },
+  {
+   "check": "200 forest piste centre points read 0 trees",
+   "pass": true,
+   "measured": "99.0 % (need 95 %)"
+  },
+  {
+   "check": "total size",
+   "pass": true,
+   "measured": "637,393 of 650,000 bytes"
+  }
+ ],
+ "forestCentreClearPercent": 99.0
+}
