@@ -19,3 +19,11 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+Data Notice: The MIT License above applies to source code only. Ski piste and
+lift geometry derived from OpenStreetMap (`src/data/les-arcs-graph.json`,
+`src/data/les-arcs-display.json`) is licensed under the Open Database License
+(ODbL) © OpenStreetMap contributors. Elevation-derived basemap tiles use AWS
+Open Data Terrain Tiles (Terrarium format).

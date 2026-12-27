@@ -2,6 +2,16 @@
   "name": "les-arcs-compass",
   "private": true,
   "version": "1.0.0",
+  "license": "MIT",
+  "homepage": "https://zixuangui-rgb.github.io/les-arcs-compass/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zixuangui-rgb/les-arcs-compass.git"
+  },
+  "engines": {
+    "node": ">=22",
+    "pnpm": ">=10"
+  },
   "type": "module",
   "description": "ArcCompass — 看懂山，分头滑，一起回 | Offline-first Alpine topo map, skill-capped routing & mixed-group meetup planner for Les Arcs / UCPA 1600",
   "scripts": {

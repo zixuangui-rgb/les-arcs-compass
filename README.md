@@ -155,7 +155,7 @@ pnpm build      # 类型检查 + 生产构建
 | [产品需求与信息架构](docs/03-prd-and-ia.md) | 范围、流程，以及哪些事不做 |
 | [设计系统](docs/04-design-system.md) | 颜色、字号、对比度和文案规则 |
 | [图数据审计报告](docs/graph-audit-report.md) | 每条推导连接、剔除项和坐标更正 |
-| [评审记录](docs/reviews/) | 前四个阶段的双模型评审和综合裁决 |
+| [评审记录](docs/reviews/) | 全部六个阶段的双模型评审和综合裁决 |
 
 ## 一起改进
 
