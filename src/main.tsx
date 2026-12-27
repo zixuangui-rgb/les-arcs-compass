@@ -2,12 +2,12 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import App from './App';
-import { TopErrorBoundary } from './v2/boundaries';
+import { ErrorBoundary } from './sidebar/ErrorBoundary';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <TopErrorBoundary>
+    <ErrorBoundary>
       <App />
-    </TopErrorBoundary>
+    </ErrorBoundary>
   </StrictMode>,
 );

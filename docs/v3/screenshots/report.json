@@ -1,0 +1,330 @@
+{
+  "checks": [
+    {
+      "name": "mobile-webgl2-canvas",
+      "ok": true,
+      "detail": "webgl2=True"
+    },
+    {
+      "name": "sidebar-closed-by-default",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "top-left-trigger-visible",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "static-sos-visible",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "free-drag-pan-no-snapback",
+      "ok": true,
+      "detail": "moved=0.0291 deg, after settling=0.00000 deg"
+    },
+    {
+      "name": "free-rotate-bearing",
+      "ok": true,
+      "detail": "bearing 143.0 -> -53.3"
+    },
+    {
+      "name": "compass-says-where-it-leads",
+      "ok": true,
+      "detail": "当前 3D，回到默认视角"
+    },
+    {
+      "name": "compass-1st-tap-resets-143-3d",
+      "ok": true,
+      "detail": "bearing=143.0, pitch=55.0"
+    },
+    {
+      "name": "compass-2nd-tap-toggles-2d-northup",
+      "ok": true,
+      "detail": "bearing=0.0, pitch=0.0"
+    },
+    {
+      "name": "compass-3rd-tap-returns-3d",
+      "ok": true,
+      "detail": "bearing=143.0, pitch=55.0"
+    },
+    {
+      "name": "zero-console-errors-gestures",
+      "ok": true,
+      "detail": "errors=[]"
+    },
+    {
+      "name": "zero-failed-requests-gestures",
+      "ok": true,
+      "detail": "failed=[]"
+    },
+    {
+      "name": "free-wheel-zoom-in",
+      "ok": true,
+      "detail": "zoom=15.02"
+    },
+    {
+      "name": "rotated-180-close-up",
+      "ok": true,
+      "detail": "bearing 143.0 -> -37.3, turned 179.7"
+    },
+    {
+      "name": "high-pitch-tilt-over-62",
+      "ok": true,
+      "detail": "pitch=72.0"
+    },
+    {
+      "name": "zero-console-errors-close_up",
+      "ok": true,
+      "detail": "errors=[]"
+    },
+    {
+      "name": "zero-failed-requests-close_up",
+      "ok": true,
+      "detail": "failed=[]"
+    },
+    {
+      "name": "unchosen-level-hint",
+      "ok": true,
+      "detail": "buttons=['选水平', '去这里', '设为起点', '这里关了']"
+    },
+    {
+      "name": "hint-opens-level-picker",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile-drawer-hides-map-buttons",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "trap-card-warns-in-ink",
+      "ok": true,
+      "detail": "ground=rgb(18, 28, 38)"
+    },
+    {
+      "name": "trap-card-does-not-offer-to-go",
+      "ok": true,
+      "detail": "buttons=['设为起点', '这里关了']"
+    },
+    {
+      "name": "tap-piste-opens-its-card",
+      "ok": true,
+      "detail": "buttons=['去这里', '设为起点', '这里关了']"
+    },
+    {
+      "name": "card-takes-the-focus",
+      "ok": true,
+      "detail": "focus=关闭卡片"
+    },
+    {
+      "name": "double-tap-stays-closed",
+      "ok": true,
+      "detail": "closed=26, buttons=['恢复', '设为起点']"
+    },
+    {
+      "name": "reopened-by-its-own-word",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "zero-console-errors-taps",
+      "ok": true,
+      "detail": "errors=[]"
+    },
+    {
+      "name": "zero-failed-requests-taps",
+      "ok": true,
+      "detail": "failed=[]"
+    },
+    {
+      "name": "sidebar-opens-on-manual-tap",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "route-to-arc-2000-shown",
+      "ok": true,
+      "detail": "steps=10"
+    },
+    {
+      "name": "forks-share-a-line",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "tap-step-closes-mobile-sidebar",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "bois-de-saule-refused-as-trap",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "sidebar-still-closed-after-reload",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "return-ucpa-1515-computed",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "after-dark-2000-refused-with-tel",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "one-way-to-sos-in-the-drawer",
+      "ok": true,
+      "detail": "links=1"
+    },
+    {
+      "name": "clock-keeps-the-way-of-someone-on-it",
+      "ok": true,
+      "detail": "too late to leave after 60 min, still on the map=True"
+    },
+    {
+      "name": "clock-never-moves-the-camera",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "after-1620-nothing-is-kept",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "zero-console-errors-routes",
+      "ok": true,
+      "detail": "errors=[]"
+    },
+    {
+      "name": "zero-failed-requests-routes",
+      "ok": true,
+      "detail": "failed=[]"
+    },
+    {
+      "name": "service-worker-controlling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "zero-external-requests",
+      "ok": true,
+      "detail": "external=[]"
+    },
+    {
+      "name": "offline-cold-start-3d-map",
+      "ok": true,
+      "detail": "zoom=12.53"
+    },
+    {
+      "name": "offline-sos-wechat-query",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "nojs-sos-tel-links",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "nojs-app-is-not-blank",
+      "ok": true,
+      "detail": "notices=1"
+    },
+    {
+      "name": "zero-console-errors-offline",
+      "ok": true,
+      "detail": "errors=[]"
+    },
+    {
+      "name": "zero-failed-requests-offline",
+      "ok": true,
+      "detail": "failed=[]"
+    },
+    {
+      "name": "home-view-frames-ucpa-to-summit-se-375",
+      "ok": true,
+      "detail": "zoom=12.11, outside=[]"
+    },
+    {
+      "name": "home-view-frames-ucpa-to-summit-iphone-390",
+      "ok": true,
+      "detail": "zoom=12.53, outside=[]"
+    },
+    {
+      "name": "home-view-frames-ucpa-to-summit-desktop-1440",
+      "ok": true,
+      "detail": "zoom=12.64, outside=[]"
+    },
+    {
+      "name": "sos-clear-of-attribution-se-375",
+      "ok": true,
+      "detail": "sos={'x': 14, 'y': 609, 'width': 58.3125, 'height': 44}, attribution={'x': 341, 'y': 633, 'width': 24, 'height': 24}"
+    },
+    {
+      "name": "open-attribution-clear-of-sos-se-375",
+      "ok": true,
+      "detail": "attribution={'x': 94, 'y': 617, 'width': 271, 'height': 40}"
+    },
+    {
+      "name": "attribution-folds-again-se-375",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "sos-clear-of-attribution-iphone-390",
+      "ok": true,
+      "detail": "sos={'x': 14, 'y': 786, 'width': 58.3125, 'height': 44}, attribution={'x': 356, 'y': 810, 'width': 24, 'height': 24}"
+    },
+    {
+      "name": "open-attribution-clear-of-sos-iphone-390",
+      "ok": true,
+      "detail": "attribution={'x': 94, 'y': 794, 'width': 286, 'height': 40}"
+    },
+    {
+      "name": "attribution-folds-again-iphone-390",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop-zoom-buttons-visible",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "escape-closes-the-card-first",
+      "ok": true,
+      "detail": "card opened=True, sidebar outlived it=True"
+    },
+    {
+      "name": "colour-blind-frame-has-every-grade",
+      "ok": true,
+      "detail": "points on screen: {'green': 117, 'blue': 771, 'red': 194, 'black': 184}"
+    },
+    {
+      "name": "colour-blind-filters-differ",
+      "ok": true,
+      "detail": "changed pixels: normal/deuteranopia 17%, normal/protanopia 23%, one/other 14%"
+    },
+    {
+      "name": "zero-console-errors-screens",
+      "ok": true,
+      "detail": "errors=[]"
+    },
+    {
+      "name": "zero-failed-requests-screens",
+      "ok": true,
+      "detail": "failed=[]"
+    }
+  ],
+  "errors": []
+}

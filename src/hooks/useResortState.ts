@@ -4,13 +4,13 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { facilityOf } from '@/engine/closures';
-import { findNearestLocation, toClock } from '@/engine/router';
-import type { GpsMatchResult, ReturnPlan, SkiDisplay, SkiGraph } from '@/engine/types';
+import { findNearestLocation } from '@/engine/router';
+import type { GpsMatchResult, SkiDisplay, SkiGraph } from '@/engine/types';
 import { isFresh, newerFix, parisClock, saveLastFix, toFix } from '@/state/lastFix';
 import type { GpsFix } from '@/state/lastFix';
-import { parisToday } from '@/state/meetupCard';
+import { parisToday } from '@/state/mountainClock';
 import { CEILING_LABEL, DEFAULT_PROFILE, EQUIPMENT_LABEL } from '@/state/profile';
-import type { SkiProfile } from '@/state/profile';
+import type { SkiProfile, SkillCeiling } from '@/state/profile';
 
 export { isFresh, newerFix, parisClock, toFix };
 export type { GpsFix };
@@ -57,6 +57,20 @@ export function parseProfile(stored: unknown): SkiProfile {
   };
 }
 
+/**
+ * Whether a person has picked their level. The profile alone cannot tell: older versions stored the default without
+ * asking. Without a level that is still valid the question is asked again.
+ */
+export const parseLevelChosen = (stored: unknown): boolean =>
+  isRecord(stored) && stored.levelChosen === true && isKeyOf(CEILING_LABEL, stored.maxGrade);
+
+/** Ungroomed runs were agreed to under black, and do not outlive it. */
+export const withLevel = (profile: SkiProfile, maxGrade: SkillCeiling): SkiProfile => ({
+  ...profile,
+  maxGrade,
+  includeNatur: maxGrade === 'black' && profile.includeNatur,
+});
+
 /** "I saw it closed" is only true for the day it was seen, Europe/Paris. */
 export interface ClosedToday {
   /** YYYY-MM-DD */
@@ -87,14 +101,6 @@ export function parseClosed(stored: unknown): ClosedToday {
 
 const without = (markedAt: Record<string, string>, gone: (id: string) => boolean) =>
   Object.fromEntries(Object.entries(markedAt).filter(([id]) => !gone(id)));
-
-/** Exactly one id. Prefer `toggleClosedGroup`, which knows about whole runs. */
-export function toggleClosed(prev: ClosedToday, edgeId: string, today: string, timeLabel: string): ClosedToday {
-  const { ids, markedAt } = marksOf(prev, today);
-  return ids.includes(edgeId)
-    ? { date: today, ids: ids.filter((id) => id !== edgeId), markedAt: without(markedAt, (id) => id === edgeId) }
-    : { date: today, ids: [...ids, edgeId], markedAt: { ...markedAt, [edgeId]: timeLabel } };
-}
 
 /**
  * One tap on a whole run or lift. Reopens it when all of it is closed, otherwise closes what is missing, so
@@ -152,12 +158,18 @@ export function parseDemoTime(search: string): number | null {
 /** The host must render once a minute (useMountainClock), so that midnight is noticed. */
 export function useResortState() {
   const [profile, setProfile] = useState(() => parseProfile(load(PROFILE_KEY)));
+  const [levelChosen, setLevelChosen] = useState(() => parseLevelChosen(load(PROFILE_KEY)));
   const [closed, setClosed] = useState(() => parseClosed(load(CLOSED_KEY)));
   const [simulatedMinutes, setSimulatedMinutes] = useState(() => parseDemoTime(window.location.search));
   const today = parisToday().date;
 
-  useEffect(() => save(PROFILE_KEY, profile), [profile]);
+  useEffect(() => save(PROFILE_KEY, { ...profile, levelChosen }), [profile, levelChosen]);
   useEffect(() => save(CLOSED_KEY, closed), [closed]);
+
+  const chooseLevel = useCallback((grade: SkillCeiling) => {
+    setProfile((prev) => withLevel(prev, grade));
+    setLevelChosen(true);
+  }, []);
 
   /** A whole run or lift in one update. The label is the real time in Paris unless the caller knows better. */
   const toggleClosedEdges = useCallback((edgeIds: string[], timeLabel = parisClock(Date.now())) => {
@@ -169,12 +181,6 @@ export function useResortState() {
   const addClosedEdges = useCallback((edgeIds: readonly string[], timeLabel = parisClock(Date.now())) => {
     const day = parisToday().date;
     setClosed((prev) => addClosedGroup(prev, edgeIds, day, timeLabel));
-  }, []);
-
-  // Several ids can arrive in one tap, so each toggle builds on the one before.
-  const toggleClosedEdge = useCallback((edgeId: string) => {
-    const [day, time] = [parisToday().date, parisClock(Date.now())];
-    setClosed((prev) => toggleClosed(prev, edgeId, day, time));
   }, []);
 
   // A demo time forgotten yesterday must not become today's advice. Only here: the shell is told there is no
@@ -194,9 +200,11 @@ export function useResortState() {
     today,
     profile,
     setProfile,
+    /** False until a person has picked a level: no route before that. */
+    levelChosen,
+    chooseLevel,
     closedEdgeIds: closedToday ? closed.ids : NOTHING_CLOSED,
     closedAtByEdge: closedToday ? closed.markedAt : NEVER_MARKED,
-    toggleClosedEdge,
     toggleClosedEdges,
     addClosedEdges,
     simulatedMinutes,
@@ -270,44 +278,11 @@ export function useGps(graph: SkiGraph, display: SkiDisplay, now: number) {
     if (lastFix) saveLastFix(lastFix);
   }, [lastFix]);
 
-  const dismissError = useCallback(() => {
-    setFailure(null);
-    setStatus((prev) => (prev === 'error' ? 'idle' : prev));
-  }, []);
-
   const position = lastFix !== null && isFresh(lastFix, now) ? lastFix : null;
   const match = useMemo<GpsMatchResult | null>(() => {
     if (position) return findNearestLocation(graph, display, position.lat, position.lon, position.accuracyM);
     return failure === null ? null : { status: 'off_map', candidates: [], message: failure };
   }, [graph, display, position, failure]);
 
-  return { status: status === 'ready' && !position ? 'idle' : status, lastFix, position, match, request, dismissError };
-}
-
-/* ------------------------------------------------------------------ */
-/* Dock wording                                                        */
-/* ------------------------------------------------------------------ */
-
-/** `hint` fits one line of the dock, `deadline` fits the small pill in the sheet header. */
-export function returnAdvice(plan: ReturnPlan): { hint: string; deadline: string | undefined } {
-  const latest = plan.latestDepartureMinutes === null ? null : toClock(plan.latestDepartureMinutes);
-  switch (plan.status) {
-    case 'home':
-      // UCPA is also the default place, so this must not claim that anybody is home.
-      return { hint: '还在山上？点这里选你在哪', deadline: undefined };
-    case 'walk_home':
-      return { hint: `走回去就到，约 ${plan.primary?.totalMinutes ?? 0} 分钟`, deadline: '走回去' };
-    case 'navette':
-      return { hint: latest ? `坐免费班车，最晚 ${latest} 动身` : '坐免费班车回家', deadline: '坐班车' };
-    case 'on_time':
-      return { hint: `建议 ${latest} 前动身`, deadline: latest ?? undefined };
-    case 'tight':
-      return { hint: `现在就走，最晚 ${latest}`, deadline: latest ?? undefined };
-    case 'after_dark':
-      return { hint: '别再往下滑，先看求助', deadline: '先看求助' };
-    case 'too_late':
-      return { hint: '滑回去来不及了，先看怎么办', deadline: '先看求助' };
-    case 'no_route':
-      return { hint: '没查到能走的路，先看怎么办', deadline: '先看求助' };
-  }
+  return { status: status === 'ready' && !position ? 'idle' : status, lastFix, position, match, request };
 }

@@ -13,7 +13,7 @@
     "pnpm": ">=10"
   },
   "type": "module",
-  "description": "ArcCompass — 看懂山，分头滑，一起回 | Offline-first Alpine topo map, skill-capped routing & mixed-group meetup planner for Les Arcs / UCPA 1600",
+  "description": "ArcCompass — 自由 3D 离线雪场地图与路线导航 | Offline-first 3D ski map of Les Arcs with level-capped, fail-closed routing back to UCPA 1600",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
@@ -23,19 +23,21 @@
     "test:watch": "vitest",
     "build:graph": "npx tsx scripts/build-ski-graph.ts",
     "build:topo": "python3 scripts/generate-topo-and-dem.py",
-    "build:icons": "python3 scripts/render-icons.py"
+    "build:icons": "python3 scripts/render-icons.py",
+    "build:map": "python3 scripts/build-map-v3.py",
+    "verify:map": "python3 scripts/verify-v3-map.py",
+    "verify:live": "python3 scripts/verify-live-pages.py"
   },
   "dependencies": {
+    "maplibre-gl": "6.23.1",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0",
-    "three": "0.188.0"
+    "react-dom": "^19.1.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.4",
     "@types/node": "^26.6.12",
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
-    "@types/three": "0.188.0",
     "@vitejs/plugin-react": "^4.4.1",
     "tailwindcss": "^4.1.4",
     "tsx": "^4.19.3",

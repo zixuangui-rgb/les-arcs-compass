@@ -63,7 +63,7 @@ export default defineConfig(({ command, isPreview }) => {
         manifest: {
           name: 'ArcCompass · Les Arcs',
           short_name: 'ArcCompass',
-          description: '看懂山，分头滑，一起回 — Les Arcs × UCPA 1600 离线雪场地图与路线参考',
+          description: 'ArcCompass · Les Arcs — 自由 3D 离线雪场地图与路线导航',
           lang: 'zh-CN',
           theme_color: '#6E95C2',
           background_color: '#F7F5F0',
@@ -80,20 +80,25 @@ export default defineConfig(({ command, isPreview }) => {
         workbox: {
           skipWaiting: true,
           clientsClaim: true,
+          // The whole map has to open on the first day without a network: mjs is MapLibre's worker, geojson the map layers,
+          // pbf the lettering, and png includes the terrain tiles in dem-v3.
           // txt: the licence of the font. Left out, a tap on it would be answered with index.html.
-          globPatterns: ['**/*.{js,css,html,svg,png,webp,json,woff2,txt}'],
+          globPatterns: ['**/*.{js,mjs,css,html,svg,png,webp,json,geojson,pbf,woff2,txt}'],
           // Offline, any page the cache does not know becomes index.html. The rescue page must stay itself.
           navigateFallbackDenylist: [/\/sos\.html(?:$|\?)/],
           // That list is matched against path and query. Chat apps add a query of their own, and sos.html?from=x would be
           // the app again. No page here depends on its query for its content, so the cache answers whatever follows the ?.
           ignoreURLParametersMatching: [/^/],
-          maximumFileSizeToCacheInBytes: 8 * 1024 * 1024
+          maximumFileSizeToCacheInBytes: 10 * 1024 * 1024
         }
       })
     ],
     build: {
-      // The routing graph is one 684 kB data chunk (57 kB gzipped). It loads on its own and is precached.
-      chunkSizeWarningLimit: 700,
+      // With Vite's default target the worker of MapLibre 6 stops with "e is not defined".
+      target: 'es2022',
+      // MapLibre with the map is one chunk of 1,023 kB (277 kB gzipped), the routing graph one of 684 kB (57 kB). Both
+      // load on their own and are precached.
+      chunkSizeWarningLimit: 1100,
       // sos.html is a page of its own: it has to open when the app does not.
       rollupOptions: { input: { main: fileOf('./index.html'), sos: fileOf('./sos.html') } }
     },

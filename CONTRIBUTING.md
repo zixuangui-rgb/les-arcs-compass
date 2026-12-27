@@ -43,16 +43,18 @@
 
 同一个文件里还有换乘（`transfers`）、险情（`hazards`）和班车（`navette`）。换乘请在 `why` 里写依据，险情写在 `evidence` 里。
 
-## 重建路网与 3D 地形贴图
+## 重建路网与地图
 
-`pnpm build:graph` 与 `python3 scripts/bake-terrain-v2.py` 需要本地原始缓存 `data/raw-cache/`（不提交进仓库）。如果你没有原始缓存，**只提交 `curated-overrides.json` 和测试的改动，并在 PR 里写明「路网待重建」**，由维护者用同一份快照重建。
+两个脚本都读本地原始缓存 `data/raw-cache/`（不提交进仓库），按顺序运行：
 
-重建双环 3D 地形贴图需要：
-- 核心 z=12 瓦片：`data/raw-cache/terrarium/12_{2124..2126}_{1463..1465}.png`
-- 外环 z=10 瓦片：`data/raw-cache/terrarium-z10/10_{530..532}_{365..367}.png`
-- OSM 松林与居住区快照：`data/raw-cache/les-arcs-forests.json`
+```bash
+pnpm build:graph    # 路网：src/data/les-arcs-graph.json、les-arcs-display.json
+pnpm build:map      # 9 个图层 public/map-v3/*.geojson 和目的地目录 src/data/les-arcs-destinations.json
+```
 
-运行 `python3 scripts/bake-terrain-v2.py` 会重新生成 `public/terrain-v2/*` 并严格断言总量 `≤ 650,000` 字节；若相机或着色参数有变，需接着运行 `python3 scripts/capture-stills-v2.py` 更新 `public/stills-v2/*.webp`。
+`build:map` 会在最后逐条检查地图依赖的约定（雪道朝下坡、缆车朝上行、每条边都有对应的线），有一条不成立就停下，什么也不写。`public/dem-v3` 是原样的 Terrarium 瓦片，不需要重建。
+
+没有原始缓存的话，**只提交 `curated-overrides.json` 和测试的改动，并在 PR 里写明「路网待重建」**，由维护者用同一份快照重建。
 
 ## 改代码
 
@@ -63,14 +65,16 @@ pnpm install
 pnpm typecheck
 pnpm test
 pnpm build
+pnpm verify:map     # 改了界面或地图时：真实 Chromium，需要 Python 3 和 Playwright
 ```
 
-`pnpm test` 会跑全部 **337 个用例**，其中四类守门员值得先了解：
+先了解几类守门的测试：
 
-- **全量安全扫描**（`tests/sweep-*.test.ts`）：在四个难度上限下检查所有枢纽和缆车站的两两组合，并在 11 个时刻检查回程。
-- **拓扑防呆与路牌守卫**（`tests/v2-classify-and-signpost.test.ts`）：验证重力闭包、同名簇传染、未核实下行拒绝与零硬编码雪道名。
-- **3D 引擎与取景不变量**（`tests/v2-world.test.ts`）：验证 16 位 PNG 解码、18 峰顶恢复、143° 锁定、≤ 30 万三角形预算与抬升后主体立于雾上。
-- **零 AI 味设计令牌与隔离守卫**（`tests/design-tokens.test.ts`、`tests/v2-ui-safety.test.ts`）：拦下 Tailwind 默认色/字阶、`backdrop-blur`、`lucide-react`、管家式禁用文案、以及在主包或 `sos.html` 中意外引入 `three`。规则见[美术指导与极简界面规格](docs/v2/03-art-direction-and-ui-minimalism.md)。
+- **全量扫描**（`tests/sweep-*.test.ts`）：四个难度下，所有站点两两组合、每个目的地、从每条雪道底部回家，都不许越级、穿过回不来的雪道或依赖没核实的下行。
+- **分类与路牌文案**（`tests/classify-and-signpost.test.ts`）：哪些雪道回不来，步骤怎么说，`sos.html` 不带脚本也完整。
+- **安全闸门与数据**（`tests/v3-safety-and-data.test.ts`）：`gateDestination` 的每种拒绝、九个图层和目的地目录。
+- **侧边栏、地图与闸门的接缝**（`tests/v3-app-wiring.test.ts`、`tests/v3-sidebar.test.ts`、`tests/v3-map.test.ts`）：文字拒绝时地图上没有线，警告一条不少，红绿不只靠颜色。
+- **设计令牌**（`tests/design-tokens.test.ts`）：拦下 Tailwind 默认色和字阶、圆角、阴影、模糊、`lucide-react` 和管家腔文案，并保证 MapLibre 不进首包和 `sos.html`。
 
 几条不能破的规则：
 
@@ -85,7 +89,7 @@ pnpm build
 
 - 改了什么，为什么改
 - 山上的信息：**哪天、在哪看到的**，还是来自哪个网页
-- 界面改动：运行 `python3 scripts/capture-v2-portfolio.py` 并附 390 px 截图
+- 界面改动：运行 `pnpm verify:map`，附 390 px 截图
 - 没有验证过的部分
 
 代码按 [MIT](LICENSE) 提交，由 OSM 生成的数据仍按 ODbL 提供。

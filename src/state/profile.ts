@@ -1,8 +1,8 @@
 /** Who is skiing: the ceiling, the gear, and what to keep away from. No UI. */
 import type { Equipment, MaxGrade } from '@/engine/types';
 
-/** Green is not offered: green pistes alone never leave the 1600 side. */
-export type SkillCeiling = Exclude<MaxGrade, 'green'>;
+/** All four are offered. On green alone much of the mountain is out of reach, and the gate says so. */
+export type SkillCeiling = MaxGrade;
 
 /** Field names match RouteOptions, so a profile spreads straight into the router. */
 export interface SkiProfile {
@@ -21,6 +21,7 @@ export const DEFAULT_PROFILE: SkiProfile = {
 };
 
 export const CEILING_LABEL: Record<SkillCeiling, string> = {
+  green: '绿道',
   blue: '蓝道以内',
   red: '红道以内',
   black: '黑道全山',

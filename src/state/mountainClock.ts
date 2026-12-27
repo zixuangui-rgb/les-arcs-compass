@@ -62,3 +62,28 @@ export function formatClock(minutes: number): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${pad(Math.floor(wrapped / 60))}:${pad(wrapped % 60)}`;
 }
+
+const PARIS_DAY = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/Paris',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  hourCycle: 'h23',
+});
+
+export function parisToday(): { date: string; zone: 'CET' | 'CEST' } {
+  const now = new Date();
+  const parts = PARIS_DAY.formatToParts(now);
+  const read = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value ?? '';
+  const ahead = (Number(read('hour')) - now.getUTCHours() + 24) % 24;
+  return {
+    date: `${read('year')}-${read('month')}-${read('day')}`,
+    zone: ahead === 2 ? 'CEST' : 'CET',
+  };
+}
+
+/** 1731 -> 1 731 m, with a space that never breaks. */
+export const formatEle = (ele: number) =>
+  `${String(Math.round(ele)).replace(/\B(?=(\d{3})+$)/g, '\u00a0')}\u00a0m`;

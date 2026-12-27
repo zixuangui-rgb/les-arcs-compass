@@ -6,12 +6,11 @@
     <meta name="theme-color" content="#6E95C2" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="description" content="ArcCompass · 看懂山，分头滑，一起回 — Les Arcs × UCPA 1600 离线可用的移动端雪场地图、难度上限路由与混合水平小队汇合工具。" />
+    <meta name="description" content="ArcCompass · Les Arcs — 自由 3D 离线雪场地图与路线导航" />
     <link rel="icon" type="image/svg+xml" href="%BASE_URL%favicon.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="%BASE_URL%apple-touch-icon.png" />
     <link rel="preload" href="%BASE_URL%fonts/b612-400-latin.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="%BASE_URL%fonts/b612-700-latin.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href="%BASE_URL%stills-v2/front-core.webp" as="image" type="image/webp" />
     <style>
       /* Here, so that the static SOS below has its font without the app. Vite puts the base path in front of /fonts/ by
          itself; with %BASE_URL% it would look for the file a second time and warn. */
@@ -36,42 +35,38 @@
         descent-override: 24%;
         unicode-range: U+0020-024F, U+2013-201D;
       }
-      /* The way to help while the app is loading, has crashed, or never arrived. Same place as the app's own SOS:
-         --row, --edge and .anchor-sos in src/index.css. */
+      /* The way to help. It stands outside #root, so it is there while the app loads, runs, or has crashed, and nothing
+         may hide it. Bottom left: MapLibre keeps the attribution bottom right. Never smaller than 44 px. */
       #static-sos-link {
-        --edge: 24px;
-        --row: max(calc(env(safe-area-inset-bottom, 0px) + 16px), 38px);
         position: fixed;
-        right: calc(var(--edge) + env(safe-area-inset-right, 0px));
-        bottom: calc(var(--row) - 10px);
+        left: max(env(safe-area-inset-left, 0px) + 14px, 14px);
+        bottom: max(env(safe-area-inset-bottom, 0px) + 14px, 14px);
         z-index: 10;
         box-sizing: border-box;
-        display: flex;
-        align-items: baseline;
-        justify-content: flex-end;
-        width: 64px;
-        height: 56px;
-        padding-top: 22px;
+        min-width: 44px;
+        min-height: 44px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 10px 12px;
+        /* Paper of its own, like 想去哪 at the top: a lift or a name on the map must not run through the letters. */
+        background: #f7f5f0;
+        border: 1px solid #121c26;
         color: #121c26;
-        font: 700 1.0625rem/1.5rem B612, 'B612 Fallback', BlinkMacSystemFont, sans-serif;
-        text-decoration: underline 2px;
-        text-underline-offset: 6px;
-      }
-      @media (min-width: 960px) {
-        #static-sos-link {
-          --edge: 48px;
-          --row: 44px;
-        }
-      }
-      /* Steps aside only while the live SOS is really there, and comes back when a crash takes React down. */
-      #root:has([data-sos-live]) ~ #static-sos-link {
-        display: none;
+        font: 700 1.0625rem B612, 'B612 Fallback', BlinkMacSystemFont, sans-serif;
+        line-height: 1;
+        text-decoration: none;
       }
     </style>
-    <title>ArcCompass · Les Arcs — 看懂山，分头滑，一起回</title>
+    <title>ArcCompass · Les Arcs — 自由 3D 离线雪场地图与路线导航</title>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- React takes this away. It stays where a browser cannot read the app at all, instead of blank snow. -->
+    <div id="root"><p style="margin:24px;color:#121c26;font:17px/24px B612,'B612 Fallback',sans-serif">地图载入中。打不开就更新系统或换浏览器；求助在左下角。</p></div>
+    <noscript>
+      <style>#root { display: none; }</style>
+      <p style="margin:24px;color:#121c26;font:17px/24px B612,'B612 Fallback',sans-serif">地图载入中。打不开就更新系统或换浏览器；求助在左下角。</p>
+    </noscript>
     <a id="static-sos-link" href="sos.html">SOS</a>
     <script type="module" src="/src/main.tsx"></script>
   </body>

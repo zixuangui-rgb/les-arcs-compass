@@ -1,5 +1,5 @@
 /**
- * Every sentence the v2 screen shows about a route. Nouns, numbers, verbs: words people can hold against the
+ * Every sentence the screen shows about a route. Nouns, numbers, verbs: words people can hold against the
  * sign in front of them (docs/v2/03, section 5). The engine's own sentences, `headline` above all, never reach
  * the screen; this file reads structured fields only. No run or lift is named here: names come from the graph.
  */
@@ -126,17 +126,30 @@ export const originSignpost = (label: string, edgeId: string | null, trapCluster
 export const hereSignpost = (label: string | null, isHub: boolean, edgeId: string | null, trapClusterIds: ReadonlySet<string>): string =>
   label === null || (edgeId !== null && trapClusterIds.has(edgeId)) ? '你在所选位置' : isHub ? `你在 ${label}` : `你在 ${label} 附近`;
 
-/** The one place where a trap may be named: the warning not to go there. null = the fork needs no words. */
-export function junctionSignpost(alert: JunctionAlert): string | null {
-  const run = RUN[alert.grade];
-  switch (alert.reason) {
-    case 'no_return':
-      return `勿入${alert.name === null ? `无名${run}` : ` ${alert.name}`}，回不来。`;
-    case 'over_limit':
-      return `勿入${alert.name === null ? `无名${run}` : `${run} ${alert.name}`}。`;
-    case 'harder':
-      return null;
+/** What stands in front of the name and behind it. Forks that share both share a line. null = the fork needs no words. */
+function forkWords({ name, grade, reason }: JunctionAlert): readonly [before: string, after: string] | null {
+  if (reason === 'harder') return null;
+  const after = reason === 'no_return' ? '，回不来。' : '。';
+  if (name === null) return [`勿入无名${RUN[grade]}`, after];
+  return [reason === 'no_return' ? '勿入 ' : `勿入${RUN[grade]} `, after];
+}
+
+/**
+ * The one place where a trap may be named: the warning not to go there. In the order in which the forks come; neighbours of
+ * one kind are read out together, as `勿入红道 A、B。`.
+ */
+export function forkSignposts(alerts: readonly JunctionAlert[]): string[] {
+  const groups: { before: string; after: string; names: string[] }[] = [];
+  for (const alert of alerts) {
+    const words = forkWords(alert);
+    if (words === null) continue;
+    const [before, after] = words;
+    const last = groups.at(-1);
+    const group = last?.before === before && last.after === after ? last : { before, after, names: [] };
+    if (group !== last) groups.push(group);
+    if (alert.name !== null && !group.names.includes(alert.name)) group.names.push(alert.name);
   }
+  return [...new Set(groups.map((g) => `${g.before}${g.names.join('、')}${g.after}`))];
 }
 
 /* ------------------------------------------------------------------ */

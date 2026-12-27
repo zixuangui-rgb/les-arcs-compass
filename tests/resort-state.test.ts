@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { computeReturnToUCPA } from '../src/engine/router';
-import { isFresh, newerFix, parisClock, parseClosed, parseDemoTime, parseProfile, returnAdvice, toFix, toggleClosed, toggleClosedGroup } from '../src/hooks/useResortState';
+import { isFresh, newerFix, parisClock, parseClosed, parseDemoTime, parseProfile, toFix, toggleClosedGroup } from '../src/hooks/useResortState';
 import { DEFAULT_PROFILE } from '../src/state/profile';
-import { at, graph, HUBS } from './helpers';
 
 describe('what the app remembers', () => {
   it('falls back to the cautious profile when the stored one is damaged', () => {
@@ -17,10 +15,10 @@ describe('what the app remembers', () => {
   });
 
   it('forgets closures on a new day', () => {
-    const monday = ['a', 'b'].reduce((s, id) => toggleClosed(s, id, '2026-12-28', '09:12'), parseClosed(null));
+    const monday = ['a', 'b'].reduce((s, id) => toggleClosedGroup(s, [id], '2026-12-28', '09:12'), parseClosed(null));
     expect(monday).toEqual({ date: '2026-12-28', ids: ['a', 'b'], markedAt: { a: '09:12', b: '09:12' } });
-    expect(toggleClosed(monday, 'a', '2026-12-28', '10:00')).toEqual({ date: '2026-12-28', ids: ['b'], markedAt: { b: '09:12' } });
-    expect(toggleClosed(monday, 'c', '2026-12-29', '09:00')).toEqual({ date: '2026-12-29', ids: ['c'], markedAt: { c: '09:00' } });
+    expect(toggleClosedGroup(monday, ['a'], '2026-12-28', '10:00')).toEqual({ date: '2026-12-28', ids: ['b'], markedAt: { b: '09:12' } });
+    expect(toggleClosedGroup(monday, ['c'], '2026-12-29', '09:00')).toEqual({ date: '2026-12-29', ids: ['c'], markedAt: { c: '09:00' } });
     expect(parseClosed({ date: '2026-12-28', ids: ['a', 1, null] }).ids).toEqual(['a']);
   });
 
@@ -28,21 +26,6 @@ describe('what the app remembers', () => {
     expect(parseDemoTime('?now=15:15')).toBe(915);
     expect(parseDemoTime('?now=9%3A05')).toBe(545);
     for (const bad of ['', '?now=', '?now=24:00', '?now=15:60', '?now=1515', '?now=15:15x']) expect(parseDemoTime(bad)).toBeNull();
-  });
-});
-
-describe('dock wording', () => {
-  it('always has something to say, and names a time only when the router gave one', () => {
-    for (const hub of HUBS)
-      for (const now of ['10:00', '15:15', '15:55', '16:30', '22:00']) {
-        const plan = computeReturnToUCPA(graph, hub, { maxGrade: 'blue' }, at(now));
-        const { hint, deadline } = returnAdvice(plan);
-        const where = `${hub} ${now} ${plan.status}`;
-        expect(hint, where).not.toMatch(/null|undefined/);
-        expect(hint.length, where).toBeLessThanOrEqual(20);
-        expect(/\d\d:\d\d/.test(hint), where).toBe(plan.latestDepartureMinutes !== null);
-        if (plan.primary === null && plan.status !== 'home') expect(deadline, where).toBe('先看求助');
-      }
   });
 });
 
@@ -57,12 +40,12 @@ describe('closing a whole run', () => {
   });
 
   it('completes a half-closed run instead of leaving holes, and keeps earlier times', () => {
-    const half = toggleClosed(none, 'a', DAY, '09:12');
+    const half = toggleClosedGroup(none, ['a'], DAY, '09:12');
     expect(toggleClosedGroup(half, ['a', 'b'], DAY, '10:30')).toEqual({ date: DAY, ids: ['a', 'b'], markedAt: { a: '09:12', b: '10:30' } });
   });
 
   it('counts one direction of a lift for both', () => {
-    const up = toggleClosed(none, 'l1', DAY, '09:12');
+    const up = toggleClosedGroup(none, ['l1'], DAY, '09:12');
     expect(toggleClosedGroup(up, ['l1', 'l1~down'], DAY, '10:00').ids).toEqual([]);
     const both = toggleClosedGroup(none, ['l1', 'l1~down'], DAY, '09:12');
     expect(toggleClosedGroup(both, ['l1'], DAY, '10:00')).toEqual({ date: DAY, ids: [], markedAt: {} });
