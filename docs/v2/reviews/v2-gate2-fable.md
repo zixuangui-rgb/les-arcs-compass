@@ -372,3 +372,15 @@ P1-12 是关键。今晚通过的是方向，不是成片。离线渲染器和 W
 ## 5. 一句话
 
 山已经是一幅画了，但还是一幅没有勾边的画；而画面开始对每一条边做出承诺的那一刻，引擎「逐边诚实」就不再等于「画面安全」。先把那 9 米的喉咙堵上，再去磨岩石的边。
+
+---
+
+## 附录：P0-2 实跑核实记录（2026-12-27 03:45 CET，Commander 实测确认）
+
+在未修改任何引擎代码前提下实跑 `computeNoReturnEdgeIds` + `closureIdsForEdge` + `findRoute`（蓝道上限，`avoidDragLifts: true`）：
+
+- `Bois de Saule` 共 **7 条边**（全部属于同一个 `closureIdsForEdge` 簇，`clusterCount = 7`，簇内 `trap` 总长占比 **`96.8%`**）：
+  - `p973151498`（277 m）、`p262845949`（4,116 m）、`p822092036.1`（63 m）：`inNoReturn = true`
+  - `p227634404`（66 m）、`p1311601678`（21 m）：`inNoReturn = false`（孤儿起点 `n2298495857` 不可达）
+  - `p227634404.1`（9 m）、`p1311601678.1`（49 m）：`inNoReturn = false`（完全印证本报告第 2.5 节手工推演！）
+- 同时实测坐实 Carbon 捕获的路由指令泄漏：从 `n150558623`（Mont-Blanc 下站）到 `arc-1800-mille8`，`findRoute` 第 1 步输出 `{ kind: 'piste', name: 'Bois de Saule', lengthM: 109 }` → 第 2 步 `Cachette`。Stage V2-3 将按 `v2-gate2-synthesis.md` 第 6 条以零硬编码拓扑规则一次性彻底封堵。
