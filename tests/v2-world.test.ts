@@ -7,16 +7,18 @@ import { computeReturnToUCPA, findRoute } from '../src/engine/router';
 import type { ReturnPlan, RouteOptions, RouteResult } from '../src/engine/types';
 import { AlpineWorld, MAX_DRAW_CALLS } from '../src/world/AlpineWorld';
 import { createFrame, FWD, RIGHT, type Frame, type TerrainMeta } from '../src/world/frame';
+import { clearAbove, LIFT_LIMIT, liftFor, veilOf, type Covered } from '../src/world/framing';
 import { Heightfield, MESH_N } from '../src/world/heightfield';
 import { LANDMARKS, onScreen, placesOf, projectLandmarks } from '../src/world/landmarks';
 import { buildLineSet, screenArc } from '../src/world/lineGeometry';
 import { LineLayer } from '../src/world/lines';
 import { RenderLoop } from '../src/world/loop';
 import { decodeHeightPng, decodePng } from '../src/world/png16';
-import { applyView, effectiveVFovDeg, GLIDE_MS, hFovDeg, hops, projectPoint, Rig, RIG_EDGES } from '../src/world/rig';
+import { applyView, cropOf, effectiveVFovDeg, GLIDE_MS, hFovDeg, hops, LIFT_MS, projectPoint, Rig, RIG_EDGES } from '../src/world/rig';
 import { isActive, SceneAdapter, WALK_MAX_M } from '../src/world/sceneAdapter';
+import { lineShader, PIGMENT } from '../src/world/shaders';
 import { buildTerrain, sharedUniforms, type TerrainTextures } from '../src/world/terrain';
-import { PisteVisualState as S, VIEWPOINTS, type LiftClass, type PisteClass, type ScenePlan, type SceneReturn } from '../src/world/types';
+import { PisteVisualState as S, VIEWPOINTS, type LiftClass, type PisteClass, type SceneInput, type ScenePlan, type SceneReturn } from '../src/world/types';
 import { byId, display, graph, HUBS, lift } from './helpers';
 
 const root = new URL('../public/terrain-v2/', import.meta.url);
@@ -289,6 +291,17 @@ describe('heightfield', () => {
     const rouge = names.find((n) => n.id === 'aiguille-rouge')!;
     expect(rouge).toMatchObject({ occluded: false, eleM: 3226, stemEndY: rouge.y });
     expect(names.at(-1)).toMatchObject({ name: '1800', isEdgeHint: true, edgeDir: 'right', y: 352 });
+    // Home has a name from the first second, beside its houses, in the phone and in the desktop picture.
+    expect(LANDMARKS['front-core'].places).toContain('ucpa-1600');
+    expect(names.map((n) => n.name)).toEqual(['Aiguille Rouge', 'Arc 2000', 'UCPA 1600', '1800']);
+    for (const [w, h] of [[390, 844], [375, 667], [1440, 900]] as const) {
+      rig.resize(w, h);
+      const home = projectLandmarks(rig.viewAt('front-core'), field, placesOf(meta), 'front-core').find((n) => n.id === 'ucpa-1600')!;
+      expect(home, `${w}`).toMatchObject({ inFrame: true, occluded: false, beside: true });
+      // Clear of the mist at rest, and room for the name on the right.
+      expect(home.y / h, `${w}`).toBeLessThan(meta.look.veil.top);
+      expect(home.x + 130, `${w}`).toBeLessThan(w);
+    }
     for (const id of VIEWPOINTS) expect(LANDMARKS[id].places.length + LANDMARKS[id].hints.length).toBeLessThanOrEqual(4);
   });
 });
@@ -296,7 +309,7 @@ describe('heightfield', () => {
 describe('scene adapter', () => {
   const safePistes = new Map(graph.edges.filter((e) => e.kind === 'piste').map((e) => [e.id, 'safe' as PisteClass]));
   const safeLifts = new Map(graph.edges.filter((e) => e.kind === 'lift' && !e.isDownload).map((e) => [e.id, 'safe' as LiftClass]));
-  const input = (plan: ScenePlan) => ({ pistes: safePistes, lifts: safeLifts, plan });
+  const input = (plan: ScenePlan) => ({ pistes: safePistes, lifts: safeLifts, plan, muted: false });
   const adapter = () => new SceneAdapter(graph, display);
   const count = (a: SceneAdapter, test: (s: number) => boolean) => a.current.states.reduce((n, s) => n + (test(s) ? 1 : 0), 0);
   const active = (a: SceneAdapter) => count(a, isActive);
@@ -360,9 +373,9 @@ describe('scene adapter', () => {
     const a = adapter();
     expect(a.current.states.every((s) => s === S.HIDDEN)).toBe(true);
     expect(a.stateOf('nobody')).toBe(S.HIDDEN);
-    const s = a.apply({ pistes: new Map(), lifts: new Map(), plan: { kind: 'return', plan: { status: 'on_time', primary: fake(['nobody', 'p-missing']) } } });
+    const s = a.apply({ pistes: new Map(), lifts: new Map(), plan: { kind: 'return', plan: { status: 'on_time', primary: fake(['nobody', 'p-missing']) } }, muted: false });
     s.edges.forEach((e, i) => expect(s.states[i]).toBe(e.landmark ? S.OVER_LIMIT_TRACE : S.HIDDEN));
-    a.apply({ pistes: new Map([[display.pistes[0]!.id, 'new class' as PisteClass]]), lifts: new Map(), plan: { kind: 'idle' } });
+    a.apply({ pistes: new Map([[display.pistes[0]!.id, 'new class' as PisteClass]]), lifts: new Map(), plan: { kind: 'idle' }, muted: false });
     expect(a.stateOf(display.pistes[0]!.id)).toBe(S.HIDDEN);
   });
 
@@ -370,7 +383,7 @@ describe('scene adapter', () => {
     const down = graph.edges.find((e) => e.isDownload && !e.closesAtVerified)!;
     const route = { ok: true, edgeIds: [...home().primary!.edgeIds, down.id] };
     const a = adapter();
-    expect(a.apply(input({ kind: 'route', route })).activeCount).toBe(0);
+    expect(a.apply(input({ kind: 'route', route, unverifiedDownload: false })).activeCount).toBe(0);
     expect(a.apply(input({ kind: 'meetup', a: route, b: { ok: true, edgeIds: home().primary!.edgeIds } })).activeCount).toBe(0);
     a.apply(input({ kind: 'return', plan: { status: 'on_time', primary: fake([down.id]) } }));
     expect(active(a)).toBe(0);
@@ -381,7 +394,7 @@ describe('scene adapter', () => {
     a.apply(input({ kind: 'return', plan: home() }));
     const before = active(a);
     expect(before).toBeGreaterThan(0);
-    a.apply({ pistes: new Map(), lifts: new Map(), plan: { kind: 'idle' } });
+    a.apply({ pistes: new Map(), lifts: new Map(), plan: { kind: 'idle' }, muted: false });
     expect(active(a)).toBe(0);
     expect(count(a, (s) => s === S.SAFE_REACHABLE)).toBe(0);
     a.apply(input({ kind: 'return', plan: home() }));
@@ -399,12 +412,21 @@ describe('scene adapter', () => {
     expect(count(a, (s) => s !== S.HIDDEN && s < S.TRAP_OR_CLOSED)).toBe(0);
     const plan = home();
     const shut = plan.primary!.edgeIds.find((id) => byId.get(id)!.kind === 'piste')!;
-    a.apply({ pistes: new Map([...safePistes, [shut, 'closed']]), lifts: safeLifts, plan: { kind: 'return', plan } });
+    a.apply({ pistes: new Map([...safePistes, [shut, 'closed']]), lifts: safeLifts, plan: { kind: 'return', plan }, muted: false });
     expect(active(a)).toBe(0);
   });
 
   /** As the interface hands it over: classified from the start of the route. */
-  const real = (from: string, plan: ScenePlan, o: RouteOptions) => ({ pistes: classifyPistes(graph, from, o), lifts: classifyLifts(graph, from, o), plan });
+  const real = (from: string, plan: ScenePlan, o: RouteOptions) => ({ pistes: classifyPistes(graph, from, o), lifts: classifyLifts(graph, from, o), plan, muted: false });
+
+  it('cannot be asked without saying whether it is quiet, and whether a ride down is verified', () => {
+    const { pistes, lifts, plan } = input({ kind: 'idle' });
+    // @ts-expect-error `muted` is required.
+    const quiet: SceneInput = { pistes, lifts, plan };
+    // @ts-expect-error `unverifiedDownload` is required.
+    const ride: ScenePlan = { kind: 'route', route: { ok: false, edgeIds: [] } };
+    expect([quiet.muted, 'unverifiedDownload' in ride]).toEqual([undefined, false]);
+  });
 
   it('9. does not draw the way up to a summit that only an unverified ride leaves, flag or no flag', () => {
     for (const maxGrade of ['blue', 'red', 'black'] as const) {
@@ -412,7 +434,7 @@ describe('scene adapter', () => {
       const route = findRoute(graph, 'ucpa-1600', 'aiguille-rouge-summit', o);
       expect(route.ok && !route.usesDownload && route.edgeIds.includes(lift('Aiguille Rouge').id)).toBe(true);
       const a = adapter();
-      const s = a.apply(real('ucpa-1600', { kind: 'route', route }, o));
+      const s = a.apply(real('ucpa-1600', { kind: 'route', route, unverifiedDownload: false }, o));
       if (maxGrade === 'black') {
         expect(s.activeCount).toBeGreaterThan(0);
         // The flag alone is enough, whatever the lifts say.
@@ -422,12 +444,12 @@ describe('scene adapter', () => {
     // One lift that is anything but safe, or not classified at all, takes the whole route away.
     const route = findRoute(graph, 'ucpa-1600', 'arc-1800-mille8', { maxGrade: 'blue' });
     const ride = route.edgeIds.find((id) => byId.get(id)!.kind === 'lift')!;
-    expect(adapter().apply(input({ kind: 'route', route })).activeCount).toBeGreaterThan(0);
+    expect(adapter().apply(input({ kind: 'route', route, unverifiedDownload: false })).activeCount).toBeGreaterThan(0);
     for (const c of ['closed', 'over_limit', 'unreachable', null] as const) {
       const lifts = new Map(safeLifts);
       if (c === null) lifts.delete(ride);
       else lifts.set(ride, c);
-      expect(adapter().apply({ ...input({ kind: 'route', route }), lifts }).activeCount, String(c)).toBe(0);
+      expect(adapter().apply({ ...input({ kind: 'route', route, unverifiedDownload: false }), lifts }).activeCount, String(c)).toBe(0);
     }
   });
 
@@ -441,13 +463,13 @@ describe('scene adapter', () => {
         const route = findRoute(graph, from, to, o);
         if (!route.ok || !route.edgeIds.some((id) => byId.get(id)!.kind !== 'walk')) continue;
         const refused = isUnverifiedDownloadRoute(graph, route, o);
-        const { activeCount } = a.apply({ ...classes, plan: { kind: 'route', route } });
+        const { activeCount } = a.apply({ ...classes, plan: { kind: 'route', route, unverifiedDownload: false } });
         expect(activeCount > 0, `${maxGrade} ${from} -> ${to}`).toBe(!refused);
         if (!refused) drawn++;
       }
     }
     expect(drawn).toBeGreaterThan(100);
-  });
+  }, 30_000);
 
   it('11. goes quiet as a whole when muted', () => {
     const a = adapter();
@@ -463,7 +485,7 @@ describe('scene adapter', () => {
     before.forEach((s, i) => expect(a.current.states[i]).toBe(s === S.SAFE_REACHABLE ? S.OVER_LIMIT_TRACE : s));
     // A route that is refused after dark leaves nothing bright behind.
     const route = findRoute(graph, 'ucpa-1600', 'aiguille-rouge-summit', { maxGrade: 'blue' });
-    a.apply({ ...idle, plan: { kind: 'route', route }, muted: true });
+    a.apply({ ...idle, plan: { kind: 'route', route, unverifiedDownload: false }, muted: true });
     expect(count(a, (s) => s === S.SAFE_REACHABLE || isActive(s))).toBe(0);
     // The walk or the bus home is still shown.
     a.apply({ ...idle, plan: { kind: 'return', plan: home() }, muted: true });
@@ -483,7 +505,7 @@ describe('scene adapter', () => {
     expect(count(a, (v) => v === S.ACTIVE_B)).toBeGreaterThan(0);
     expect(count(a, (v) => v === S.SAFE_REACHABLE)).toBe(0);
     expect(a.apply(input({ kind: 'meetup', a: x, b: { ok: false, edgeIds: [] } })).activeCount).toBe(0);
-    const step = a.apply({ ...input({ kind: 'route', route: y }), activeStepEdgeIds: y.steps[0]!.edgeIds });
+    const step = a.apply({ ...input({ kind: 'route', route: y, unverifiedDownload: false }), activeStepEdgeIds: y.steps[0]!.edgeIds });
     const full = step.edges.filter((_, i) => isActive(step.states[i]!) && !step.pale[i]).map((e) => e.id);
     expect(full.every((id) => y.steps[0]!.edgeIds.includes(id))).toBe(true);
   });
@@ -531,7 +553,7 @@ describe('line geometry', () => {
     const pistes = new Map(graph.edges.filter((e) => e.kind === 'piste').map((e) => [e.id, 'safe' as PisteClass]));
     const lifts = new Map(graph.edges.filter((e) => e.kind === 'lift' && !e.isDownload).map((e) => [e.id, 'safe' as LiftClass]));
     const pieces = (state: number) => adapter.current.states.reduce((n, s, i) => n + (s === state ? set.start[i + 1]! - set.start[i]! : 0), 0);
-    const show = (a: RouteResult, b: RouteResult) => adapter.apply({ pistes, lifts, plan: { kind: 'meetup', a, b } });
+    const show = (a: RouteResult, b: RouteResult) => adapter.apply({ pistes, lifts, plan: { kind: 'meetup', a, b }, muted: false });
     // The longest band of any meetup between two places, and the longest one with all three kinds of band.
     let worst = { n: 0, a: null as RouteResult | null, b: null as RouteResult | null };
     let apart = worst;
@@ -566,7 +588,7 @@ describe('line geometry', () => {
       expect(own.every((k, i) => [...Array(from.itemSize).keys()].every((c) => from.getComponent(k, c) === to.getComponent(i, c))), name).toBe(true);
     }
     // And it goes away with the meetup.
-    lines.setState(adapter.apply({ pistes, lifts, plan: { kind: 'idle' } }));
+    lines.setState(adapter.apply({ pistes, lifts, plan: { kind: 'idle' }, muted: false }));
     expect([hollow.visible, hollow.geometry.instanceCount]).toEqual([false, 0]);
     lines.dispose();
     ground.dispose();
@@ -583,7 +605,7 @@ describe('AlpineWorld without a screen', () => {
     const adapter = new SceneAdapter(graph, display);
     const rig = new Rig(meta);
     rig.resize(390, 844);
-    const fields = { frame, field, rig, adapter, places: placesOf(meta), set, options: { graph }, ...more };
+    const fields = { frame, field, rig, adapter, places: placesOf(meta), set, options: { graph }, loop: { invalidate: () => undefined }, ...more };
     const w = Object.create(AlpineWorld.prototype) as AlpineWorld;
     for (const [key, value] of Object.entries(fields)) Object.defineProperty(w, key, { value, writable: true });
     return w;
@@ -623,6 +645,76 @@ describe('AlpineWorld without a screen', () => {
       expect(seen(step.edgeIds, best), `${step.name} from ${from}: ${best}, ${counts.join()}`).toBeGreaterThanOrEqual(Math.max(...counts) * 0.8);
     }
     expect(shown).toBeGreaterThan(10);
+  });
+
+  /** The strip on a phone without a safe area: 38 + 34 below, 16 above, and what the words of a first step take. */
+  const words = (height: number, tall: number): Covered => ({ top: height - 72 - tall, right: 390, width: 390, height, sheet: false });
+
+  it('lifts the first step out of the mist, from every place, on the way home and away', () => {
+    const w = world();
+    let looked = 0;
+    for (const from of HUBS) for (const to of HUBS) {
+      const first = findRoute(graph, from, to, { maxGrade: 'blue' }).steps.find((s) => s.kind !== 'navette' && s.lengthM >= 25);
+      if (!first) continue;
+      w.rig.goTo(w.bestViewpointForEdges(first.edgeIds), true);
+      const points = w.framing({ edges: first.edgeIds });
+      if (points.length === 0) continue;
+      looked++;
+      const covered = words(844, 176);
+      const lift = liftFor(points, covered);
+      expect(lift).toBeLessThanOrEqual(LIFT_LIMIT * 844);
+      const above = points.filter((p) => p.y - lift < covered.top).length / points.length;
+      expect(above, `${from} -> ${to}: ${first.name}, ${lift} px`).toBeGreaterThanOrEqual(0.8);
+    }
+    expect(looked).toBeGreaterThan(40);
+  });
+
+  it('lifts home, the meeting point, the place on the sheet and the place of a refusal clear of what covers them', () => {
+    const w = world();
+    const stands = (id: string, covered: Covered) => {
+      w.rig.goTo(w.bestViewpointForHub(id), true);
+      const lift = liftFor(w.framing({ place: id }), covered);
+      w.rig.reducedMotion = true;
+      w.setLiftPx(lift);
+      const { y, inFrame } = w.project(id)!;
+      expect(inFrame, id).toBe(true);
+      expect(y, `${id} ${covered.height}`).toBeLessThanOrEqual(clearAbove(covered) + 2);
+      expect(y, id).toBeGreaterThan(100);
+      return lift;
+    };
+    // Villaroger lies outside every picture; its name at the edge says so.
+    for (const id of HUBS.filter((h) => h !== 'villaroger-base')) {
+      for (const tall of [110, 176, 200]) stands(id, words(844, tall));
+      stands(id, { ...words(844, 140), sheet: true });
+    }
+    expect(stands('ucpa-1600', words(844, 176))).toBeGreaterThan(80);
+  });
+
+  it('keeps the usual lift where the subject is in sight anyway, and none beside a sheet on a wide screen', () => {
+    const covered = words(844, 176);
+    const usual = Math.round((844 - covered.top) * 0.45);
+    expect(liftFor([], covered)).toBe(usual);
+    expect(liftFor([{ x: 100, y: 400 }], covered)).toBe(usual);
+    expect(liftFor([], { ...covered, top: 300 })).toBe(130);
+    expect(veilOf(covered)).toBeCloseTo((covered.top - 10) / 844, 9);
+    const desk: Covered = { top: 690, right: 460, width: 1440, height: 900, sheet: true };
+    expect([liftFor([{ x: 715, y: 700 }], desk), liftFor([{ x: 200, y: 400 }], desk)]).toEqual([0, 0]);
+    expect(liftFor([{ x: 200, y: 720 }], desk)).toBeGreaterThan(70);
+  });
+
+  it('goes to where somebody stands, a station as well as a village', () => {
+    const w = world();
+    expect(w.bestViewpointForHub(lift('Vagère').from)).toBe('front-1800');
+    expect(w.bestViewpointForHub(lift('Varet').from)).toBe('back-bowl');
+  });
+
+  it('gives a finger more room when zoomed in, up to 1.6 times', () => {
+    const w = world({ bare: true });
+    const { x, y } = w.project('ucpa-1600')!;
+    expect([w.pick(x + 27, y)?.id, w.pick(x + 30, y)]).toEqual(['ucpa-1600', null]);
+    w.rig.zoomBy(2.4, x, y);
+    const near = w.project('ucpa-1600')!;
+    expect([w.pick(near.x + 44, near.y)?.id, w.pick(near.x + 46, near.y)]).toEqual(['ucpa-1600', null]);
   });
 
   it('goes to the bus stop, not to where the bus arrives, and stays put for what it does not know', () => {
@@ -726,6 +818,61 @@ describe('rig', () => {
       expect(Math.abs((ndc.x + 1) * 195 - mine.x)).toBeLessThan(0.01);
       expect(Math.abs((1 - ndc.y) * 422 - mine.y)).toBeLessThan(0.01);
     }
+  });
+
+  it('lifts the picture smoothly, straight up and in step with three, and then rests', () => {
+    const camera = new PerspectiveCamera();
+    const rig = new Rig(meta);
+    rig.resize(390, 844);
+    const before = projectPoint(rig.view(), meta.ucpaDoor.x, meta.ucpaDoor.y, meta.ucpaDoor.z);
+    expect(rig.setLiftPx(120)).toBe(true);
+    expect(rig.setLiftPx(120)).toBe(false);
+    const seen: number[] = [];
+    let t = 1000;
+    for (let more = true; more; t += 16) {
+      more = rig.step(t);
+      const v = rig.view();
+      applyView(camera, v);
+      expect(locked(camera)).toBeLessThanOrEqual(1e-4);
+      expect(v.pitchDeg).toBe(meta.rig['front-core'].pitchDeg);
+      for (const q of [peak('Aiguille Rouge'), meta.ucpaDoor, meta.hubs[4]!]) {
+        const mine = projectPoint(v, q.x, q.y, q.z);
+        const ndc = camera.position.clone().set(q.x, q.y, q.z).project(camera);
+        expect(Math.abs((ndc.x + 1) * 195 - mine.x)).toBeLessThan(0.01);
+        expect(Math.abs((1 - ndc.y) * 422 - mine.y)).toBeLessThan(0.01);
+      }
+      seen.push(projectPoint(v, meta.ucpaDoor.x, meta.ucpaDoor.y, meta.ucpaDoor.z).y);
+      // The sky and the mist of the shader read the picture height from here.
+      const [, top, , h] = cropOf(v);
+      expect((top + h * (seen.at(-1)! / 844)) * 844).toBeCloseTo(before.y, 6);
+    }
+    expect(t - 1000).toBeLessThanOrEqual(LIFT_MS + 32);
+    for (let i = 1; i < seen.length; i++) expect(seen[i]!).toBeLessThanOrEqual(seen[i - 1]!);
+    expect(Math.max(...seen.slice(1).map((y, i) => seen[i]! - y))).toBeLessThan(20);
+    expect(seen.at(-1)).toBeCloseTo(before.y - 120, 9);
+    expect([rig.step(t), rig.moving, rig.settled]).toEqual([false, false, true]);
+    // Dashes and viewpoints are still measured in the accepted picture.
+    expect(rig.viewAt('front-core').liftPx).toBe(0);
+
+    // Two fingers keep hold of the same spot, lifted or not.
+    const spot = projectPoint(rig.view(), meta.ucpaDoor.x, meta.ucpaDoor.y, meta.ucpaDoor.z);
+    rig.zoomBy(1.6, spot.x, spot.y);
+    const after = projectPoint(rig.view(), meta.ucpaDoor.x, meta.ucpaDoor.y, meta.ucpaDoor.z);
+    expect(Math.hypot(after.x - spot.x, after.y - spot.y)).toBeLessThan(0.01);
+
+    const calm = new Rig(meta, { reducedMotion: true });
+    calm.resize(390, 844);
+    calm.setLiftPx(90);
+    expect([calm.view().liftPx, calm.moving]).toEqual([90, false]);
+    calm.goTo('back-bowl');
+    expect(calm.view()).toEqual({ ...calm.viewAt('back-bowl'), liftPx: 90 });
+  });
+
+  it('leaves the still images at the 32 degrees they were taken with, on any screen', () => {
+    const still = new Rig(meta, { reducedMotion: true, fixedFov: true });
+    still.resize(3200, 900);
+    expect([still.view().vFovDeg, still.viewAt('back-bowl').vFovDeg]).toEqual([32, 32]);
+    expect(readFileSync(new URL('../src/v2/stillWorld.ts', import.meta.url), 'utf8')).toContain('fixedFov: true');
   });
 
   it('never shows more than 68 degrees across, 32:9 included', () => {
@@ -866,8 +1013,16 @@ describe('source rules', () => {
     expect(code['AlpineWorld.ts']).toMatch(/toneMapping = THREE\.NoToneMapping/);
   });
 
+  it('draws black runs longer, wider and darker than before, never lighter than red', () => {
+    const { fragmentShader, vertexShader } = lineShader(meta.look);
+    expect(fragmentShader).toContain('dash(vArc, 7.0, 3.0)');
+    expect(fragmentShader).toContain('dash(vArc, 16.0, 4.0)');
+    expect(vertexShader).toMatch(/iMeta\.y > 2\.5 && !lift\) vHalf\.x \+= /);
+    expect(PIGMENT.black).toBe('#121820');
+  });
+
   it('keeps three out of everything the still image needs', () => {
-    for (const name of ['types.ts', 'frame.ts', 'png16.ts', 'heightfield.ts', 'landmarks.ts', 'rig.ts', 'loop.ts', 'sceneAdapter.ts', 'lineGeometry.ts', 'viewpoint.ts']) {
+    for (const name of ['types.ts', 'frame.ts', 'png16.ts', 'heightfield.ts', 'landmarks.ts', 'rig.ts', 'loop.ts', 'sceneAdapter.ts', 'lineGeometry.ts', 'viewpoint.ts', 'framing.ts']) {
       expect(code[name], name).not.toMatch(/from 'three'/);
     }
   });

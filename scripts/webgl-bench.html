@@ -46,7 +46,7 @@
           world.setBareMode(false);
           world.setVeil(null);
           world.goTo(viewpoint, true);
-          world.setScene({ pistes, lifts, plan: { kind: 'idle' } });
+          world.setScene({ pistes, lifts, plan: { kind: 'idle' }, muted: false });
           await waitFrames(4);
           return world.getStats();
         },
@@ -66,6 +66,7 @@
             pistes,
             lifts,
             plan: { kind: 'return', plan: { status: plan.status, primary: plan.primary } },
+            muted: false,
             activeStepEdgeIds: plan.primary?.steps[0]?.edgeIds ?? [],
           });
           await waitFrames(4);
@@ -87,6 +88,7 @@
             pistes,
             lifts,
             plan: { kind: 'meetup', a: target.routeA, b: target.routeB },
+            muted: false,
           });
           await waitFrames(4);
           return { stats: world.getStats(), hub: target.hub.id };

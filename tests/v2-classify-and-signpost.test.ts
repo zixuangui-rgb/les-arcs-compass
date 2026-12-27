@@ -2,13 +2,15 @@
  * Stage V2-3, wave 3A. What the map may light up, what the signs may say, and the rescue page that has to work
  * when nothing else does. Run names appear in here as fixtures only; `src/` must not contain any.
  */
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  briefly,
   closingLabel,
   formatStepHeader,
   formatStepSignpost,
+  hereSignpost,
   isBorrowedStep,
   junctionSignpost,
   leaveWarning,
@@ -392,6 +394,28 @@ describe('the way home in eight states', () => {
       expect(lines(plan('after_dark'), { clockMinutes: at(time) }), time).toEqual(expected);
   });
 
+  it('gives 112 beside the piste patrol wherever nobody may be there to answer', () => {
+    const calls = (p: ReturnPlan, more: Partial<ReturnContext> = {}) => {
+      const { showRescue, showEmergency } = returnSignpost(p, context(more));
+      return [showRescue, showEmergency];
+    };
+    for (const time of ['15:30', '16:20', '16:50', '20:00', '23:59']) expect(calls(plan('after_dark'), { clockMinutes: at(time) }), time).toEqual([true, true]);
+    expect(calls(plan('after_dark', { noFreeNavette: true }), { clockMinutes: at('20:00') })).toEqual([true, true]);
+    expect(calls(plan('too_late'))).toEqual([true, true]);
+    expect(calls(plan('too_late'), { inVillage: true })).toEqual([true, false]);
+    for (const status of ['home', 'on_time', 'tight', 'walk_home'] as const) expect(calls(plan(status)), status).toEqual([false, false]);
+  });
+
+  it('fits above a step in one short line, and says where someone is when nobody sets off', () => {
+    expect(briefly(['现在动身。15:19 是最晚。'])).toBe('现在动身，15:19 最晚');
+    expect(briefly(['到了以后，15:12 前往回走。'])).toBe('到了以后，15:12 前往回走');
+    expect(briefly(['去 Arc 1950，坐 Navette。', '15:10 前动身。'])).toBe('去 Arc 1950，坐 Navette，15:10 前动身');
+    expect(briefly([])).toBe('');
+    const traps = trapClusterEdgeIds(graph, blue);
+    expect([hereSignpost('Col de la Chal', true, null, traps), hereSignpost('Arpette', false, run('Arpette')[0]!.id, traps)]).toEqual(['你在 Col de la Chal', '你在 Arpette 附近']);
+    expect([hereSignpost(null, false, null, traps), hereSignpost('Bois de Saule', false, 'p227634404.1', traps)]).toEqual(['你在所选位置', '你在所选位置']);
+  });
+
   it('puts the lift before the bus, and leaves out a time nobody gave', () => {
     const bus = computeReturnToUCPA(graph, 'arc-1950', blue, at('15:55'));
     expect(bus).toMatchObject({ status: 'navette', latestDepartureMinutes: null });
@@ -534,12 +558,27 @@ describe('sos.html', () => {
     const { config } = built;
     expect(Object.keys(config.build!.rollupOptions!.input as Record<string, string>)).toEqual(['main', 'sos']);
     const source = read('vite.config.ts');
-    for (const text of ["globPatterns: ['**/*.{js,css,html,svg,png,webp,json,woff2}']", 'navigateFallbackDenylist: [/\\/sos\\.html(?:$|\\?)/]', 'ignoreURLParametersMatching: [/^/]', "theme_color: '#6E95C2'", "background_color: '#F7F5F0'"])
+    for (const text of ["globPatterns: ['**/*.{js,css,html,svg,png,webp,json,woff2,txt}']", 'navigateFallbackDenylist: [/\\/sos\\.html(?:$|\\?)/]', 'ignoreURLParametersMatching: [/^/]', "theme_color: '#6E95C2'", "background_color: '#F7F5F0'"])
       expect(source).toContain(text);
     // Workbox matches the list against path and query.
     const deny = new RegExp(/navigateFallbackDenylist: \[\/(.+)\/\]/.exec(source)![1]!);
     const at = (page: string) => deny.test(`/les-arcs-compass/${page}`);
     expect(['sos.html', 'sos.html?from=singlemessage', '', 'index.html?next=sos.html', 'xsos.html', 'sos.html5'].map(at)).toEqual([true, true, false, false, false, false]);
+  });
+
+  it('has its bold font on the way before the numbers are drawn, and one way back in one place', () => {
+    expect(html).toContain('<link rel="preload" href="%BASE_URL%fonts/b612-700-latin.woff2" as="font" type="font/woff2" crossorigin />');
+    expect(html.match(/<a class="action back" href="(?:index\.html|#sos)">返回<\/a>/g)).toHaveLength(5);
+    expect(html.match(/返回/g)).toHaveLength(5);
+    expect(read('src/sos/sos.css')).toMatch(/main #sos-live \+ h2 \{\s*margin-top: 20px;/);
+  });
+
+  // `pnpm build` comes after `pnpm test`, so a build older than its config says nothing about it. scripts/capture-v2-portfolio.py
+  // checks the build that ships, without this way out.
+  const isBuilt = existsSync(`${ROOT}dist/sw.js`) && statSync(`${ROOT}dist/sw.js`).mtimeMs > statSync(`${ROOT}vite.config.ts`).mtimeMs;
+  it.skipIf(!isBuilt)('keeps the licence of the font offline, instead of answering with the app', () => {
+    expect(read('dist/sw.js')).toMatch(/url:\s*"fonts\/OFL-B612\.txt"/);
+    expect(existsSync(`${ROOT}dist/fonts/OFL-B612.txt`)).toBe(true);
   });
 
   it('is linked from outside the React root', () => {

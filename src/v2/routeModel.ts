@@ -2,7 +2,7 @@
  * From "I want to go there" to what the words say and what the mountain shows. Both come out of one answer, so
  * that a refusal in words can never stand next to a line on the snow. Pure: no clock, no storage, no screen.
  */
-import { formatStepSignpost, junctionSignpost, leaveWarning, originSignpost, RETURN_COPY, returnSignpost, stepClosingLabel } from '@/copy/signpost';
+import { formatStepSignpost, hereSignpost, junctionSignpost, leaveWarning, originSignpost, RETURN_COPY, returnSignpost, stepClosingLabel } from '@/copy/signpost';
 import type { ReturnContext, ReturnCopy } from '@/copy/signpost';
 import { candidateLabel, leaveAgainBy, NO_WAY_THERE, NOT_BACK_TODAY, placeCaveat, TOO_LATE_TO_GO, UNVERIFIED_DOWN } from '@/copy/screen';
 import { isUnverifiedDownloadRoute } from '@/engine/classify';
@@ -49,6 +49,19 @@ export function originLine(origin: Origin, isHub: boolean, clusters: ReadonlySet
   return isHub ? `从 ${origin.label} 出发` : originSignpost(origin.label, origin.edgeId, clusters);
 }
 
+/** Without a way nobody sets off: the line then says where someone is, not where from. */
+export const hereLine = (origin: Origin, isHub: boolean, clusters: ReadonlySet<string>): string => hereSignpost(origin.label, isHub, origin.edgeId, clusters);
+
+/** On skis an older fix is another place. */
+export const FIX_COUNTS_MS = 5 * 60_000;
+
+/**
+ * Whether a start still says where someone is. What a person has said holds; what the phone has said holds for five
+ * minutes, or for as long as they follow the way that began there.
+ */
+export const stillThere = (origin: Pick<Origin, 'gpsAtMs'>, nowMs: number, underWay: boolean): boolean =>
+  underWay || origin.gpsAtMs === null || nowMs - origin.gpsAtMs < FIX_COUNTS_MS;
+
 export const countedFrom = (origin: Origin, clusters: ReadonlySet<string>): string =>
   origin.label === null || (origin.edgeId !== null && clusters.has(origin.edgeId)) ? '从所选位置起算' : `从 ${origin.label} 起算`;
 
@@ -92,7 +105,7 @@ const spoken = (steps: readonly RouteStep[]) => {
   return named.length > 0 ? named : steps;
 };
 
-const line = (text: string): ReturnCopy => ({ lines: [text], showRescue: false, offerChange: false });
+const line = (text: string): ReturnCopy => ({ lines: [text], showRescue: false, showEmergency: false, offerChange: false });
 
 function wayHome({ graph, from, options, departAt }: RouteQuestion): RouteModel {
   const plan = computeReturnToUCPA(graph, from, options, departAt);
@@ -109,14 +122,14 @@ function wayHome({ graph, from, options, departAt }: RouteQuestion): RouteModel 
   };
 }
 
-const refusedWith = (copy: ReturnCopy, route: RouteResult): RouteModel => ({
-  kind: 'refused', copy, steps: [], scene: { kind: 'route', route: { ok: false, edgeIds: [] } }, key: `refused:${route.failure?.code ?? ''}${copy.lines.join()}`,
+const refusedWith = (copy: ReturnCopy, route: RouteResult, unverifiedDownload = false): RouteModel => ({
+  kind: 'refused', copy, steps: [], scene: { kind: 'route', route: { ok: false, edgeIds: [] }, unverifiedDownload }, key: `refused:${route.failure?.code ?? ''}${copy.lines.join()}`,
 });
 
 /** What to say when there is no way to a place. */
 function refusalLine(route: RouteResult, options: RouteOptions): ReturnCopy {
   const late = route.failure?.blocking.some((b) => b.reason === 'closing_time') ?? false;
-  return { lines: [late ? TOO_LATE_TO_GO : NO_WAY_THERE(options.maxGrade)], showRescue: false, offerChange: !late };
+  return { lines: [late ? TOO_LATE_TO_GO : NO_WAY_THERE(options.maxGrade)], showRescue: false, showEmergency: false, offerChange: !late };
 }
 
 const findWay = ({ graph, from, goal, options, departAt }: RouteQuestion) =>
@@ -131,7 +144,7 @@ function wayThere(q: RouteQuestion): RouteModel {
   const route = findWay(q);
   if (!route.ok) return refusedWith(refusalLine(route, options), route);
   if (route.steps.length === 0) return { kind: 'arrived', copy: line('已在这里。'), steps: [], scene: { kind: 'idle' }, key: 'arrived' };
-  if (isUnverifiedDownloadRoute(graph, route, options)) return refusedWith(line(UNVERIFIED_DOWN), route);
+  if (isUnverifiedDownloadRoute(graph, route, options)) return refusedWith(line(UNVERIFIED_DOWN), route, true);
   const back = computeReturnToUCPA(graph, goal, options, departAt + route.minutesRange[1]);
   if (endsInTheDark(route, departAt)) {
     const dark: ReturnPlan = { ...back, status: 'after_dark', primary: null, backup: null, backupKind: null, latestDepartureMinutes: null };
@@ -141,7 +154,7 @@ function wayThere(q: RouteQuestion): RouteModel {
   const lines = back.latestDepartureMinutes !== null ? [leaveAgainBy(back.latestDepartureMinutes)] : back.primary === null && back.status !== 'home' ? [NOT_BACK_TODAY] : [];
   return {
     kind: 'steps',
-    copy: { lines, showRescue: false, offerChange: false },
+    copy: { lines, showRescue: false, showEmergency: false, offerChange: false },
     steps: spoken(route.steps),
     scene: { kind: 'route', route, unverifiedDownload: false },
     key: `steps:${route.edgeIds.join()}`,
@@ -174,22 +187,29 @@ export function stepMeta(graph: SkiGraph, step: RouteStep): string | null {
   }
 }
 
-/** The sentences of a step, the most serious first. The screen shows one and lets people turn to the others. */
-export function stepLines(graph: SkiGraph, steps: readonly RouteStep[], at: number, clusters: ReadonlySet<string>): string[] {
+export interface StepWords {
+  /** This run goes on to where nothing leads back. Never folded away, never behind a tap. */
+  leave: string | null;
+  /** Forks on the way, in the order they come. The first one shows; the screen says when there are others. */
+  forks: string[];
+  /** What this step asks for besides its name: where to get off, how far to climb. */
+  own: string | null;
+  /** The sign to follow after this step. Always beside `leave`: a warning to turn off is worth little without where to. */
+  next: string | null;
+}
+
+export function stepWords(graph: SkiGraph, steps: readonly RouteStep[], at: number, clusters: ReadonlySet<string>): StepWords {
   const step = steps[at]!;
   const next = steps[at + 1];
-  const leave = leaveWarning(step, clusters);
-  const forks = step.junctions.flatMap((j) => junctionSignpost(j) ?? []);
-  const own =
-    step.kind === 'navette' && step.toName !== null ? [`到 ${step.toName} 下车`]
-    : step.kind === 'walk' && step.climbM >= 5 ? [`上坡 ${Math.round(step.climbM)} m，扛板走`]
-    : [];
-  return [...new Set([
-    ...(leave === null ? [] : [leave]),
-    ...forks,
-    ...own,
-    ...(next ? [`下一步 ${formatStepSignpost(graph, next, steps[at + 2], clusters)}`] : []),
-  ])];
+  return {
+    leave: leaveWarning(step, clusters),
+    forks: [...new Set(step.junctions.flatMap((j) => junctionSignpost(j) ?? []))],
+    own:
+      step.kind === 'navette' && step.toName !== null ? `到 ${step.toName} 下车`
+      : step.kind === 'walk' && step.climbM >= 5 ? `上坡 ${Math.round(step.climbM)} m，扛板走`
+      : null,
+    next: next ? `然后 ${formatStepSignpost(graph, next, steps[at + 2], clusters)}` : null,
+  };
 }
 
 /* ------------------------------------------------------------------ */

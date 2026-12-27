@@ -1,5 +1,6 @@
 import { signName } from '@/copy/screen';
 import type { HubPoint } from '@/engine/types';
+import type { Covered } from '@/world/framing';
 import type { PlaceOffer } from './routeModel';
 import { Surface } from './Surface';
 import { FitName } from './text';
@@ -7,14 +8,15 @@ import { FitName } from './text';
 export interface PlaceSurfaceProps {
   hub: HubPoint;
   offer: PlaceOffer;
+  onCover?: (covered: Covered | null) => void;
   onGo: () => void;
   onMeet: () => void;
 }
 
-export function PlaceSurface({ hub, offer, onGo, onMeet }: PlaceSurfaceProps) {
+export function PlaceSurface({ hub, offer, onCover, onGo, onMeet }: PlaceSurfaceProps) {
   const name = signName(hub.shortName);
   return (
-    <Surface title={name}>
+    <Surface title={name} onCover={onCover}>
       <h2>
         <FitName>{name}</FitName>
       </h2>

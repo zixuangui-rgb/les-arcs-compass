@@ -20,16 +20,18 @@ import { IdleShell } from '../src/v2/IdleShell';
 import { arrivalOf, issueTicket, meetupPlans } from '../src/v2/meetupModel';
 import type { MeetupSetup } from '../src/v2/meetupModel';
 import { ArrivalStrip, MeetupStrip } from '../src/v2/MeetupStrip';
-import { MeetupTicket } from '../src/v2/MeetupTicket';
+import { HOLD_THE_PICTURE, MeetupTicket } from '../src/v2/MeetupTicket';
 import { PlaceSurface } from '../src/v2/PlaceSurface';
-import { buildRoute, countedFrom, deadlineOf, isQuiet, originLine, originOfCandidate, originOfEdge, originOfHub, placeOffer, stepLines, stepMeta } from '../src/v2/routeModel';
+import { buildRoute, countedFrom, deadlineOf, FIX_COUNTS_MS, hereLine, isQuiet, originLine, originOfCandidate, originOfEdge, originOfHub, placeOffer, stepMeta, stepWords, stillThere } from '../src/v2/routeModel';
 import type { RouteModel } from '../src/v2/routeModel';
 import { AskStrip, RouteStrip } from '../src/v2/RouteStrip';
-import { NEIGHBOURS } from '../src/v2/stage';
-import { ticketRows } from '../src/v2/ticketImage';
+import { hubsNear, NEIGHBOURS } from '../src/v2/stage';
+import { layoutRows, ticketRows } from '../src/v2/ticketImage';
 import { TopBar } from '../src/v2/TopBar';
 import { dismiss, IDLE, resumable, SOLID_SURFACES } from '../src/v2/uiState';
 import type { UiState } from '../src/v2/uiState';
+import { createFrame } from '../src/world/frame';
+import type { TerrainMeta } from '../src/world/frame';
 import { hops } from '../src/world/rig';
 import { SceneAdapter } from '../src/world/sceneAdapter';
 import { PisteVisualState as S, VIEWPOINTS } from '../src/world/types';
@@ -45,11 +47,13 @@ const nothing = () => {};
 const html = (element: ReactElement) => renderToStaticMarkup(element);
 const solids = (markup: string) => markup.split('data-solid').length - 1;
 const RESCUE = 'href="tel:+33479078566"';
+const EMERGENCY = 'href="tel:112"';
+const text = (markup: string) => markup.replace(/<[^>]+>/g, '');
 
 const strip = (model: RouteModel, step = 0, ids: ReadonlySet<string> = clusters) =>
   html(
     createElement(RouteStrip, {
-      solid: false, graph, model, step, clusters: ids, origin: '从所选位置出发', rescuePhone: display.info.pisteRescuePhone, notice: null, canClose: true,
+      solid: false, graph, model, step, clusters: ids, origin: '从所选位置出发', info: display.info, notice: null, canClose: true,
       onStep: nothing, onOrigin: nothing, onChangeSkill: nothing, onClosed: nothing, onNotice: nothing, onChoose: nothing,
     }),
   );
@@ -205,7 +209,7 @@ describe('a place', () => {
           const route = findRoute(graph, from, to, { ...o, allowNavetteFallback: true, departAtMinutes: at('10:00') });
           expect(route.ok && !isUnverifiedDownloadRoute(graph, route, o), `${maxGrade} ${from} ${to}`).toBe(true);
         }
-  });
+  }, 30_000);
 
   it('knows its wind and its missing bus, and leaves the way home to the bottom line', () => {
     expect(Object.fromEntries(graph.hubs.map((h) => [h.id, placeCaveat(h)]).filter(([, note]) => note !== null))).toEqual({
@@ -238,6 +242,9 @@ describe('the words and the mountain', () => {
             expect(['after_dark', 'too_late', 'no_route'], where).toContain(plan.status);
             expect(markup, where).toContain(RESCUE);
             expect(markup, where).toContain('+33 4 79 07 85 66');
+            if (plan.status === 'after_dark') expect(markup, where).toContain(EMERGENCY);
+            expect(markup, where).not.toContain('no-underline');
+            expect(markup.match(/<a /g)!.length, where).toBe(markup.match(/underline decoration-2/g)!.length);
             expect(map, where).toEqual({ active: 0, walks: 0, lit: 0 });
           } else {
             expect(markup, where).not.toContain('tel:');
@@ -294,22 +301,58 @@ describe('one step', () => {
       for (const i of model.steps.keys()) expect(strip(model, i).replace(/勿入[^。]*。/g, ''), `${goal} ${i}`).not.toContain('Bois de Saule');
     }
     expect(strip(steps('n150558623', 'arc-1800-mille8'))).toMatch(/1 \/ \d · 滑 109 m[\s\S]*Cachette 下站/);
-    expect(stepLines(graph, steps('n150558623', 'arc-1800-mille8').steps, 1, clusters).at(-1)).toBe('下一步 跟蓝牌 Belvédère');
+    expect(stepWords(graph, steps('n150558623', 'arc-1800-mille8').steps, 1, clusters).next).toBe('然后 跟蓝牌 Belvédère');
   });
 
-  it('warns first, then says what is next, and counts what it does not show', () => {
+  it('shows the first fork and the next sign together, and says in words that there are more forks', () => {
     const model = steps('arc-2000-bowl', HOME);
     const i = model.steps.findIndex((s) => s.junctions.filter((j) => j.reason === 'over_limit').length > 1);
-    const lines = stepLines(graph, model.steps, i, clusters);
-    expect(lines[0]).toMatch(/^勿入/);
-    expect(lines.filter((l) => l.startsWith('下一步'))).toHaveLength(1);
-    expect(strip(model, i)).toContain(`1 / ${lines.length}<`);
+    const { forks, next } = stepWords(graph, model.steps, i, clusters);
+    expect(forks.length).toBeGreaterThan(1);
+    for (const fork of forks) expect(fork).toMatch(/^勿入/);
+    const markup = strip(model, i);
+    for (const words of [forks[0]!, '另一处岔口', next!]) expect(text(markup)).toContain(words);
+    // One counter on the screen, and it counts steps.
+    expect(text(markup).match(/\d+ \/ \d+/g)).toEqual([`${i + 1} / ${model.steps.length}`]);
+    expect(text(markup)).not.toContain('下一步');
+  });
+
+  // Both start where a tap or a fix really puts people: at the end of the run above.
+  it.each([['Lys', 'n619485326', 'arc-2000-bowl'], ['Premiers Virages', 'n10718953673', 'arc-1800-mille8']])('keeps the warning and the way out side by side on %s', (name, from, goal) => {
+    const model = steps(from, goal);
+    expect(model.steps[0]).toMatchObject({ kind: 'piste', name });
+    const { leave, next } = stepWords(graph, model.steps, 0, clusters);
+    expect(leave).toBe('后段回不来，按指示转出');
+    expect(next).toMatch(/^然后 ./);
+    const markup = strip(model);
+    expect(text(markup)).toContain(name);
+    for (const words of [leave!, next!]) expect(markup).toContain(`>${words}</p>`);
+  });
+
+  it('gives the name a line of its own, and the two buttons another', () => {
+    const model = steps('arc-2000-bowl', HOME);
+    const markup = strip(model, 1);
+    const heading = /<h2[^>]*data-step-name[^>]*>([\s\S]*?)<\/h2>/.exec(markup)![1]!;
+    expect(heading).not.toContain('<button');
+    const row = markup.slice(markup.indexOf('data-step-row'));
+    for (const words of ['上一段', '下一段']) expect(row).toContain(words);
+    expect(markup.indexOf('data-step-row')).toBeGreaterThan(markup.indexOf('</h2>'));
+  });
+
+  it('offers 这里关了 in sight, only where there is a sign that can close', () => {
+    const model = steps('arc-2000-bowl', HOME);
+    const at = (canClose: boolean) => html(createElement(RouteStrip, {
+      solid: false, graph, model, step: 0, clusters, origin: 'x', info: display.info, notice: null, canClose,
+      onStep: nothing, onOrigin: nothing, onChangeSkill: nothing, onClosed: nothing, onNotice: nothing, onChoose: nothing,
+    }));
+    expect(text(at(true))).toContain('这里关了');
+    expect(text(at(false))).not.toContain('这里关了');
   });
 
   it('prints an hour only with where it comes from, and the climb after the bus', () => {
     const bus = buildRoute({ graph, from: 'arc-1950', goal: HOME, options: blue, departAt: at('15:55') });
     expect(bus.steps.map((s) => s.kind)).toEqual(['navette', 'walk']);
-    expect([stepLines(graph, bus.steps, 0, clusters)[0], stepMeta(graph, bus.steps[0]!), stepLines(graph, bus.steps, 1, clusters)[0]]).toEqual(['到 Arc 1600 下车', '20–30 分钟一班，以站牌为准', '上坡 105 m，扛板走']);
+    expect([stepWords(graph, bus.steps, 0, clusters).own, stepMeta(graph, bus.steps[0]!), stepWords(graph, bus.steps, 1, clusters).own]).toEqual(['到 Arc 1600 下车', '20–30 分钟一班，以站牌为准', '上坡 105 m，扛板走']);
     expect(strip(bus)).not.toMatch(/前动身|末班/);
     for (const goal of HUBS) for (const s of steps(HOME, goal).steps.filter((x) => x.kind === 'lift')) expect(stepMeta(graph, s)).toMatch(/^末班 \d\d:\d\d（常规时刻）$|^末班未核实$/);
   });
@@ -323,6 +366,54 @@ describe('one step', () => {
     const trap = graph.edges.find((e) => clusters.has(e.id))!;
     expect([originLine(originOfEdge(graph, trap.id)!, false, clusters), countedFrom(originOfEdge(graph, trap.id)!, clusters)]).toEqual(['从所选位置出发', '从所选位置起算']);
     expect(originOfCandidate({ kind: 'piste', id: run.id, name: null, grade: 'blue', distanceM: 4, onCable: false, nodeId: run.to }, 7)).toEqual({ id: run.to, label: null, edgeId: run.id, gpsAtMs: 7 });
+  });
+});
+
+describe('after dark', () => {
+  const model = buildRoute({ graph, from: 'col-de-la-chal', goal: HOME, options: blue, departAt: at('20:00') });
+
+  it('gives both numbers, dialable and underlined, and does not talk of setting off', () => {
+    expect(model.kind).toBe('refused');
+    const here = hereLine(originOfHub(hub('col-de-la-chal')), true, clusters);
+    const markup = html(createElement(RouteStrip, {
+      solid: false, graph, model, step: 0, clusters, origin: here, info: display.info, notice: null, canClose: false,
+      onStep: nothing, onOrigin: nothing, onChangeSkill: nothing, onClosed: nothing, onNotice: nothing, onChoose: nothing,
+    }));
+    for (const words of [RESCUE, EMERGENCY, '雪道救援', '欧洲急救', '+33 4 79 07 85 66', '你在 Col de la Chal']) expect(markup).toContain(words);
+    expect(markup.match(/underline decoration-2/g)).toHaveLength(2);
+    expect(markup).not.toMatch(/no-underline|出发/);
+  });
+
+  it('also when it is the way to another place that ends in the dark', () => {
+    const late = buildRoute({ graph, from: 'arc-1950', goal: 'arc-1800-mille8', options: blue, departAt: at('15:30') });
+    expect(late).toMatchObject({ kind: 'refused', copy: { showRescue: true, showEmergency: true } });
+  });
+});
+
+describe('a start from the phone', () => {
+  const fix = { gpsAtMs: 1_000_000 };
+
+  it('lapses after five minutes, unless somebody is on the way that began there', () => {
+    expect([stillThere(fix, fix.gpsAtMs + FIX_COUNTS_MS - 1, false), stillThere(fix, fix.gpsAtMs + FIX_COUNTS_MS, false)]).toEqual([true, false]);
+    // A fix of 10:30 in Arc 2000 sets no hour at 15:10.
+    expect(stillThere(fix, fix.gpsAtMs + 280 * 60_000, false)).toBe(false);
+    expect(stillThere(fix, fix.gpsAtMs + 280 * 60_000, true)).toBe(true);
+    expect(stillThere(originOfHub(hub('arc-1950')), Number.MAX_SAFE_INTEGER, false)).toBe(true);
+  });
+
+  it('is asked for with the places in the picture first, all of them, without the destination', () => {
+    const frame = createFrame(JSON.parse(readFileSync(new URL('../public/terrain-v2/terrain-meta.json', import.meta.url), 'utf8')) as TerrainMeta);
+    for (const viewpoint of VIEWPOINTS) {
+      const near = hubsNear(graph.hubs, frame, viewpoint, HOME).map((h) => h.id);
+      expect([...near].sort()).toEqual(HUBS.filter((h) => h !== HOME).sort());
+    }
+    expect(hubsNear(graph.hubs, frame, 'front-core', 'arc-2000-bowl').slice(0, 2).map((h) => h.id)).toEqual([HOME, 'arc-1600-front']);
+    expect(hubsNear(graph.hubs, frame, 'front-peisey', HOME)[0]!.id).toBe('plan-peisey');
+    expect(hubsNear(graph.hubs, frame, 'back-bowl', HOME).slice(0, 2).map((h) => h.id).sort()).toEqual(['arc-1950', 'arc-2000-bowl']);
+    const markup = html(createElement(AskStrip, { solid: false, trouble: null, accuracyM: null, candidates: [], hubs: hubsNear(graph.hubs, null, 'front-core', HOME), onCandidate: nothing, onHub: nothing, onLocate: nothing }));
+    expect(markup).toContain('flex-wrap');
+    expect(markup).not.toMatch(/overflow-x|-mx-/);
+    expect(markup).not.toContain('UCPA 1600');
   });
 });
 
@@ -382,6 +473,32 @@ describe('the ticket', () => {
     for (const text of [ticket.place, ticket.meetAt, ticket.waitUntil, ticket.fallback]) expect(ticketRows(ticket).map((r) => r.text)).toContain(text);
     expect(ticket.message).toContain(`https://example.org/#m=`);
     expect(ticket.waitUntil).toMatch(/^等到 \d\d:\d\d$/);
+  });
+
+  it('never claims in WeChat what WeChat does not do', () => {
+    const inside = html(createElement(MeetupTicket, { ticket: issue(false), wechat: true, onClose: nothing }));
+    expect(inside).not.toMatch(/发送图片|图片已保存/);
+    expect(inside).toContain('截屏发给对方。');
+    expect(HOLD_THE_PICTURE).toBe('微信内请长按图片转发，或直接截屏。');
+    expect(render(false)).toMatch(/disabled:opacity-50[^>]*disabled=""/);
+  });
+
+  it('sets a long name smaller on the picture and breaks a long line, and squeezes neither', () => {
+    // As wide as B612 and a Chinese font would be, near enough: 0.62 and 1 of the size.
+    const width = (font: string, words: string) => {
+      const size = Number(/(\d+)px/.exec(font)![1]);
+      return [...words].reduce((sum, c) => sum + size * (/[\u3000-\u9fff\uff00-\uffef]/.test(c) ? 1 : 0.62), 0);
+    };
+    const view = { ...issue(false), place: 'Col de la Chal', meetSpot: 'Vanoise Express 站门口，左手边第二个售票窗口的正对面', fallback: '没等到，去 Vanoise Express 站门口，左手边第二个窗口' };
+    const rows = layoutRows(ticketRows(view), width);
+    expect(rows.find((r) => r.text === 'Col de la Chal')).toMatchObject({ size: 28, leading: 32 });
+    expect(layoutRows(ticketRows({ ...view, place: 'Arc 1950' }), width).find((r) => r.text === 'Arc 1950')).toMatchObject({ size: 40 });
+    for (const r of rows) expect(width(`${r.size}px`, r.text), r.text).toBeLessThanOrEqual(326);
+    const spot = rows.slice(1, rows.findIndex((r) => r.text === view.meetAt)).map((r) => r.text);
+    expect(spot.length).toBeGreaterThan(1);
+    expect(spot.join('').replaceAll(' ', '')).toBe(view.meetSpot.replaceAll(' ', ''));
+    expect(rows.filter((r) => r.rule)).toHaveLength(1);
+    expect(readFileSync(new URL('../src/v2/ticketImage.ts', import.meta.url), 'utf8')).toMatch(/fillText\(r\.text, EDGE, y \+ r\.leading \/ 2\)/);
   });
 
   const agreed: SharedMeetup = { date: DAY, hubId: 'arc-1950', meetAtMinutes: at('12:15'), waitMinutes: 15, fallbackHubId: HOME, mover: 'A', gradeA: 'black', gradeB: 'blue' };

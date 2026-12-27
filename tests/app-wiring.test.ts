@@ -233,7 +233,7 @@ describe('stepping through a route', () => {
     const render = (step: number) =>
       renderToStaticMarkup(
         createElement(RouteStrip, {
-          solid: false, graph, model, step, clusters: new Set<string>(), origin: '从 Arc 2000 出发', rescuePhone: display.info.pisteRescuePhone, notice: null, canClose: true,
+          solid: false, graph, model, step, clusters: new Set<string>(), origin: '从 Arc 2000 出发', info: display.info, notice: null, canClose: true,
           onStep: () => {}, onOrigin: () => {}, onChangeSkill: () => {}, onClosed: () => {}, onNotice: () => {}, onChoose: () => {},
         }),
       );

@@ -128,6 +128,7 @@ main h1 {
   align-items: center;
   min-height: 56px;
 }
+/* The same word in the same corner, on the page and on every card. */
 .back {
   position: absolute;
   top: calc(8px + env(safe-area-inset-top, 0px));
@@ -137,6 +138,10 @@ main h1 {
 }
 main h2 {
   margin-top: 4px;
+}
+/* Another subject: no longer who to call, but what to show. Holds without the script too. */
+main #sos-live + h2 {
+  margin-top: 20px;
 }
 main ul {
   list-style: none;
@@ -169,7 +174,16 @@ main li [lang='fr'] {
   background: #f7f5f0;
 }
 .card > :not(.action) {
-  max-width: 640px;
+  max-width: 592px;
+}
+/* On a wide screen the card keeps the column of the page it came from. */
+@media (min-width: 640px) {
+  .card:target {
+    padding-inline: calc(50% - 320px + 24px);
+  }
+  .card .back {
+    right: calc(50% - 320px + 24px);
+  }
 }
 /* Nothing behind an open card can be reached, by keyboard or by a screen reader. */
 body:has(.card:target) main {
@@ -177,7 +191,7 @@ body:has(.card:target) main {
 }
 
 .fr {
-  margin-top: 8px;
+  margin-top: 64px;
   font-size: 2rem;
   font-weight: 700;
   line-height: 2.5rem;

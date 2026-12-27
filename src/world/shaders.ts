@@ -29,7 +29,7 @@ export function sunVector(look: Look): [number, number, number] {
 }
 
 export const PIGMENT = {
-  blue: '#1459B3', green: '#1B7A43', red: '#B3262B', black: '#1C232B', lift: '#2B3642', trace: '#9FB4D6',
+  blue: '#1459B3', green: '#1B7A43', red: '#B3262B', black: '#121820', lift: '#2B3642', trace: '#9FB4D6',
   squadA: '#1A4D3E', squadB: '#B54524', borderSun: '#F8F9FA', borderShade: '#FFFFFF'
 } as const;
 
@@ -38,6 +38,9 @@ const NAMES: Record<PaletteName, string> = {
   snowShadeSky: 'SNOW_SKY', snowShadeDeep: 'SNOW_DEEP', rockSun: 'ROCK_SUN', rockShade: 'ROCK_SHADE',
   spruceSun: 'SPRUCE_SUN', spruceShade: 'SPRUCE_SHADE', ochre: 'OCHRE'
 };
+
+/** How far the picture gives way to the row of words in the sky while it is lifted. */
+const ROOF_MIST = 0.74;
 
 /** Sky, air, veil and output. 04 section 3.2. `cameraPosition` is declared by three. */
 function airChunk(look: Look): string {
@@ -49,6 +52,7 @@ uniform vec2 uHome;
 uniform float uVeilTop;
 uniform float uVeilFull;
 uniform float uVeilY;
+uniform float uLift;     // share of the screen height that the picture has moved up
 
 const vec2 FWD = vec2(${f(FWD.x)}, ${f(FWD.z)});
 ${(Object.keys(NAMES) as PaletteName[]).map((k) => `const vec3 ${NAMES[k]} = ${colour(look.palette[k])};`).join('\n')}
@@ -92,6 +96,9 @@ vec3 applyAir(vec3 c, vec3 wp, float s) { return airOver(c, wp, s, 0.0); }
 vec3 applyVeil(vec3 c, float y) {
   float s = 1.0 - gl_FragCoord.y / uRes.y;
   float top = uVeilTop + ${f(veil.drift)} * clamp((y - uVeilY) / ${f(veil.driftM)}, -1.0, 1.0);
+  // A lifted summit comes to stand behind the words in the sky. It fades into its own sky there, or ink would lie on rock.
+  float roof = ${f(ROOF_MIST)} * smoothstep(0.0, 0.06, uLift) * (1.0 - smoothstep(0.115, 0.185, s));
+  c = mix(c, airColor(composedS()), roof);
   return mix(c, SKY_HORIZON, ${f(veil.max)} * smoothstep(top, uVeilFull, s));
 }
 
@@ -415,6 +422,8 @@ void main() {
   else if (routed && uMeetup > 0.5) vHalf = vec2(state < 1.5 ? 2.5 : state < 2.5 ? 3.0 : 3.5, 1.5);
   else if (routed) vHalf = lift ? vec2(1.25, 1.0) : vec2(2.5, 1.5);
   else vHalf = lift ? vec2(mix(1.1, 0.75, far) * 0.5, 0.75) : vec2(mix(3.0, 1.25, far) * 0.5, 0.85);
+  // The most serious sign on the mountain must not be its thinnest line, near or far.
+  if (!quiet && uMeetup < 0.5 && iMeta.y > 2.5 && !lift) vHalf.x += mix(0.35, 0.45, far);
 
   if (uPass > 1.5) vHalf = vec2(1.0, 0.0);
 
@@ -489,13 +498,16 @@ void main() {
     } else {
       col = gradeInk(grade);
       if (grade > 1.5 && grade < 2.5) alpha *= dash(vArc, 16.0, 4.0);
-      else if (grade > 2.5 && grade < 3.5) alpha *= dash(vArc, 5.0, 4.0);
+      else if (grade > 2.5 && grade < 3.5) alpha *= dash(vArc, 7.0, 3.0);
     }
     col *= shade;
     if (vMeta.z > 0.5) col = paler(col, border);
   }
   if (alpha <= 0.0) discard;
-  outColor = vec4(encode(applyVeil(airOver(col, vPos, composedS(), quiet ? 0.0 : 1.0), vPos.y)), alpha);
+  vec3 seen = airOver(col, vPos, composedS(), quiet ? 0.0 : 1.0);
+  // Haze turns black into grey long before it touches red. Half of it, so that a far black run stays the darkest line.
+  if (uPass > 0.5 && uPass < 1.5 && uMeetup < 0.5 && grade > 2.5 && grade < 3.5 && vMeta.z < 0.5) seen = mix(seen, col, 0.5);
+  outColor = vec4(encode(applyVeil(seen, vPos.y)), alpha);
 }`
   };
 }

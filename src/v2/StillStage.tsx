@@ -14,13 +14,15 @@ export interface StillStageProps {
   world: StillWorld | null;
   /** The 3D picture is on top and takes the fingers. */
   covered: boolean;
+  /** CSS px that the picture gives way to the words below. */
+  lift: number;
   onResize: () => void;
   onViewpoint: (id: ViewpointId) => void;
   onTap: (hits: PickHit[]) => void;
 }
 
 /** The first frame, and the whole mountain where there is no WebGL. Terrain, air and houses, never a piste. */
-export function StillStage({ viewpoint, world, covered, onResize, onViewpoint, onTap }: StillStageProps) {
+export function StillStage({ viewpoint, world, covered, lift, onResize, onViewpoint, onTap }: StillStageProps) {
   const box = useRef<HTMLDivElement>(null);
   const [seen, setSeen] = useState<readonly ViewpointId[]>([viewpoint]);
   if (!seen.includes(viewpoint)) setSeen([...seen, viewpoint]);
@@ -77,9 +79,10 @@ export function StillStage({ viewpoint, world, covered, onResize, onViewpoint, o
           alt=""
           draggable={false}
           className="still"
-          style={{ opacity: id === viewpoint ? 1 : 0 }}
+          style={{ opacity: id === viewpoint ? 1 : 0, top: -lift }}
         />
       ))}
+      {lift > 0 && <div className="roof" />}
     </div>
   );
 }

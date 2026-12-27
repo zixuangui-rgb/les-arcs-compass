@@ -84,10 +84,10 @@ describe('design tokens', () => {
     });
   });
 
-  it('has four sizes and the compact one, in rem so that the system text size counts', () => {
+  it('has four sizes and two smaller ones for long names, in rem so that the system text size counts', () => {
     const px = Object.fromEntries(Object.entries(tokens('text')).map(([name, value]) => [name, parseFloat(value) * (value.endsWith('rem') ? 16 : NaN)]));
     expect(px).toEqual({
-      display: 52, 'display--line-height': 54, title: 40, 'title--line-height': 44, compact: 28, 'compact--line-height': 32,
+      display: 52, 'display--line-height': 54, title: 40, 'title--line-height': 44, compact: 28, 'compact--line-height': 32, tight: 22, 'tight--line-height': 26,
       body: 17, 'body--line-height': 24, note: 13, 'note--line-height': 18,
     });
     // 3 : 1 between what is read at arm's length and what is read twice.
@@ -102,6 +102,18 @@ describe('design tokens', () => {
     expect([...rules.matchAll(/box-shadow: ([^;]+);/g)].map((m) => m[1])).toEqual(['0 0 0 2px var(--color-ink)']);
     expect([...rules.matchAll(/border-radius: ([^;]+);/g)].map((m) => m[1])).toEqual(['20px 20px 0 0', '0']);
     expect(rules).not.toMatch(/animation:[^;]*infinite/);
+  });
+
+  it('leaves the finger both ways in a strip, and cuts nothing off beside it', () => {
+    const rules = css.replace(/\/\*[\s\S]*?\*\//g, '');
+    const rule = (name: string) => [...rules.matchAll(new RegExp(`\\n  \\${name} \\{([^}]*)\\}`, 'g'))].map((m) => m[1]).join('');
+    expect(rule('.strip')).toMatch(/overflow-x: hidden;[\s\S]*touch-action: pan-x pan-y;/);
+    expect(rule('.footnote')).toContain('bottom: max(calc(var(--row) - 29px), 10px);');
+    expect(css).toContain('--above-row: calc(var(--row) + 34px);');
+    // The static SOS of index.html stands on the same line as the one of the app.
+    const row = /--row: max\([^;]+;/.exec(css)![0];
+    expect(readFileSync(`${SRC}../index.html`, 'utf8')).toContain(row);
+    expect(css).toMatch(/\.surface:not\(\.surface-full\) \{\s*width: 460px;/);
   });
 
   it('knows every colour and size that a component asks for', () => {

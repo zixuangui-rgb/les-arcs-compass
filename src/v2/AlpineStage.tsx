@@ -5,6 +5,18 @@ import { AlpineWorld } from '@/world/AlpineWorld';
 import type { PickHit, ViewpointId } from '@/world/types';
 import type { FrameSnapshot, StageHandle } from './stage';
 
+/** Read only, for scripts/capture-v2-portfolio.py: what the frame has really cost, and where the names really stand. */
+export interface ArcDebug {
+  getStats: () => ReturnType<AlpineWorld['getStats']>;
+  landmarks: () => ReturnType<AlpineWorld['landmarks']>;
+  project: AlpineWorld['project'];
+}
+declare global {
+  interface Window {
+    __arcDebug?: Readonly<ArcDebug>;
+  }
+}
+
 export interface AlpineStageProps {
   graph: SkiGraph;
   display: SkiDisplay;
@@ -56,6 +68,7 @@ export default function AlpineStage(props: AlpineStageProps) {
         }
         mine = made;
         world.current = made;
+        window.__arcDebug = Object.freeze({ getStats: () => made.getStats(), landmarks: () => made.landmarks(), project: (id: string) => made.project(id) });
         latest.current.onReady(made);
       },
       (error: unknown) => {
@@ -66,6 +79,7 @@ export default function AlpineStage(props: AlpineStageProps) {
       abort.abort();
       mine?.dispose();
       world.current = null;
+      delete window.__arcDebug;
     };
   }, [graph, display]);
 

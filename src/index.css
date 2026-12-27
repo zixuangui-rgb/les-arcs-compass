@@ -38,13 +38,15 @@
   --font-sans: "B612", "B612 Fallback", BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "MiSans",
     "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
 
-  /* Four sizes, and `compact` for what is too long or too close to SOS. rem: the system's text size counts. */
+  /* Four sizes, `compact` for what is too long or too close to SOS, `tight` for the longest names on a sign. rem: the system's text size counts. */
   --text-display: 3.25rem;
   --text-display--line-height: 3.375rem;
   --text-title: 2.5rem;
   --text-title--line-height: 2.75rem;
   --text-compact: 1.75rem;
   --text-compact--line-height: 2rem;
+  --text-tight: 1.375rem;
+  --text-tight--line-height: 1.625rem;
   --text-body: 1.0625rem;
   --text-body--line-height: 1.5rem;
   --text-note: 0.8125rem;
@@ -56,9 +58,9 @@
     color-scheme: light;
     --edge: 24px;
     /* Bottom of the text line that carries 回 UCPA and SOS. index.html places its own SOS on the same line. */
-    --row: max(calc(env(safe-area-inset-bottom, 0px) + 16px), 28px);
-    /* Everything else keeps clear of the touch targets of that line. */
-    --above-row: calc(var(--row) + 46px);
+    --row: max(calc(env(safe-area-inset-bottom, 0px) + 16px), 38px);
+    /* Everything else stands above the words of that line. Its touch targets reach 12px further up and win there. */
+    --above-row: calc(var(--row) + 34px);
     /* 52px where there is room; on a short phone the names of the peaks need the space below. */
     --sky-row: max(calc(env(safe-area-inset-top, 0px) + 12px), min(52px, calc(17vh - 84px)));
   }
@@ -110,8 +112,8 @@
     cursor: pointer;
   }
 
-  /* Ink inside, white outside: visible on snow and on spruce. */
-  :focus-visible {
+  /* Ink inside, white outside: visible on snow and on spruce. Not around a whole sheet, which only holds the focus. */
+  :focus-visible:not([tabindex="-1"]) {
     outline: 2px solid #ffffff;
     outline-offset: 2px;
     box-shadow: 0 0 0 2px var(--color-ink);
@@ -152,6 +154,15 @@
     pointer-events: none;
   }
 
+  /* A lifted summit behind the row in the sky: what the shader does in 3D (ROOF_MIST), for the still image. */
+  .roof {
+    position: absolute;
+    inset: 0 0 auto;
+    height: 18.5%;
+    background: linear-gradient(rgb(192 208 227 / 0.74) 62%, rgb(220 231 242 / 0));
+    pointer-events: none;
+  }
+
   /* ---------- Words on the picture ---------- */
 
   /* Lies over the picture without catching a finger; only words do. */
@@ -176,6 +187,13 @@
     white-space: nowrap;
     text-align: left;
     text-decoration: none;
+  }
+
+  /* The same in a row of words: as wide as the word, so that the gaps are equal to the eye, with the target around it. */
+  .hit-word {
+    min-width: 0;
+    margin-inline: -14px;
+    padding-inline: 14px;
   }
 
   .sky-row {
@@ -224,7 +242,8 @@
   }
   .footnote {
     position: absolute;
-    bottom: max(calc(var(--row) - 29px), 0px);
+    /* Phones without a safe area have a hard edge down there. */
+    bottom: max(calc(var(--row) - 29px), 10px);
     display: flex;
     align-items: center;
     min-height: 18px;
@@ -241,10 +260,12 @@
     /* The top padding is room for touch targets, not for words: MistStrip measures below it. */
     padding: 16px calc(var(--edge) + env(safe-area-inset-right, 0px)) var(--above-row)
       calc(var(--edge) + env(safe-area-inset-left, 0px));
+    overflow-x: hidden;
     overflow-y: auto;
     scrollbar-width: none;
     overscroll-behavior: contain;
-    touch-action: pan-y;
+    /* Both ways, or the choices of NoticeLine could not be pushed along with a finger. */
+    touch-action: pan-x pan-y;
   }
 
   /* The one solid sheet. */
@@ -266,8 +287,12 @@
   }
   .surface-full {
     top: 0;
+    display: flex;
+    flex-direction: column;
     max-height: none;
-    padding-top: calc(env(safe-area-inset-top, 0px) + 40px);
+    padding-top: calc(env(safe-area-inset-top, 0px) + 24px);
+    /* The line of 回 UCPA is away while this sheet is open. */
+    padding-bottom: calc(var(--row) - 20px);
     border-top: 0;
     border-radius: 0;
   }
@@ -278,11 +303,13 @@
       width: 480px;
     }
     .surface:not(.surface-full) {
-      width: 420px;
+      width: 460px;
       border-top-left-radius: 0;
     }
     .surface-full > * {
-      max-width: 480px;
+      width: 100%;
+      max-width: 400px;
+      margin-inline: auto;
     }
   }
 

@@ -6,13 +6,14 @@
 import * as THREE from 'three';
 import type { SkiDisplay, SkiGraph } from '../engine/types';
 import { createFrame, type Frame, type TerrainMeta } from './frame';
+import { pointsOf, VEIL_RAMP, type Subject } from './framing';
 import { Heightfield } from './heightfield';
 import { onScreen, placesOf, projectLandmarks, projectPlace, type Place } from './landmarks';
 import { buildLineSet, type LineSet } from './lineGeometry';
 import { LineLayer } from './lines';
 import { RenderLoop } from './loop';
 import { decodeHeightPng } from './png16';
-import { applyView, projectPoint, Rig, type View } from './rig';
+import { applyView, cropOf, projectPoint, Rig, smooth, type View } from './rig';
 import { SceneAdapter } from './sceneAdapter';
 import { buildTerrain, loadTerrainTextures, sharedUniforms, type Terrain, type TerrainTextures } from './terrain';
 import { PisteVisualState as S, type GpsProjection, type LandmarkProjection, type PickHit, type SceneInput, type Vec3, type ViewpointId } from './types';
@@ -22,9 +23,10 @@ const VEIL_MS = 240;
 const REVEAL_MS = 900;
 /** 04 section 3.2: the route text needs mist from higher up. */
 export const ROUTE_VEIL_FULL = 0.725;
-const VEIL_RAMP = 0.055;
 export const MAX_DRAW_CALLS = 9;
 const HUB_PICK_PX = 28;
+/** Zoomed in, places stand further apart and look larger; the finger may miss by more, up to here. */
+const HUB_PICK_MAX_ZOOM = 1.6;
 const LINE_PICK_PX = 16;
 /** Two different names closer than this under the finger: ask, do not guess. */
 const PICK_TIE_PX = 6;
@@ -57,8 +59,6 @@ interface Tween {
   from: number;
   to: number;
 }
-
-const smooth = (t: number) => t * t * (3 - 2 * t);
 
 async function get(url: string, signal: AbortSignal): Promise<Response> {
   const r = await fetch(url, { signal });
@@ -189,10 +189,29 @@ export class AlpineWorld {
     return this.lookFor(this.samplesOf(edgeIds));
   }
 
-  /** Where to look for a place that was tapped or a meeting point. An unknown one = stay here. */
+  /** Where to look for a place that was tapped, a meeting point, or where someone stands. An unknown one = stay here. */
   bestViewpointForHub(hubId: string): ViewpointId {
-    const place = this.places.get(hubId);
-    return this.lookFor(place ? [{ x: place.x, y: place.y, z: place.z, weight: 1 }] : []);
+    return this.lookFor(this.samplesOfPlace(hubId));
+  }
+
+  /** The picture stands this much higher while words cover its lower part. Damped like the mist; 0 = the accepted picture. */
+  setLiftPx(px: number): void {
+    if (this.rig.setLiftPx(px)) this.loop.invalidate();
+  }
+
+  /** Where the subject of the words will stand once the camera has arrived, before any lift. */
+  framing(subject: Subject): { x: number; y: number }[] {
+    return pointsOf('place' in subject ? this.samplesOfPlace(subject.place) : this.samplesOf(subject.edges), this.rig.viewAt(this.rig.destination), this.field);
+  }
+
+  /** A hub, or any station or junction of the graph. */
+  private samplesOfPlace(id: string): Sample[] {
+    const place = this.places.get(id);
+    if (place) return [{ x: place.x, y: place.y, z: place.z, weight: 1 }];
+    const node = this.options.graph.nodes.find((n) => n.id === id);
+    if (!node) return [];
+    const { x, z } = this.frame.toWorld(node.lat, node.lon);
+    return [{ x, y: this.field.sampleMeshHeight(x, z), z, weight: 1 }];
   }
 
   private lookFor(samples: readonly Sample[]): ViewpointId {
@@ -252,9 +271,10 @@ export class AlpineWorld {
     return this.loop.getFrameCount();
   }
 
-  getStats(): { drawCalls: number; triangles: number; segments: number; frames: number; running: boolean } {
+  getStats(): { drawCalls: number; triangles: number; segments: number; frames: number; running: boolean; liftPx: number; veilTopPx: number } {
     const { calls, triangles } = this.renderer.info.render;
-    return { drawCalls: calls, triangles, segments: this.lines.segmentCount, frames: this.loop.getFrameCount(), running: this.loop.running };
+    const view = this.rig.view();
+    return { drawCalls: calls, triangles, segments: this.lines.segmentCount, frames: this.loop.getFrameCount(), running: this.loop.running, liftPx: view.liftPx, veilTopPx: this.uniforms.uVeilTop.value * view.height };
   }
 
   landmarks(): LandmarkProjection[] {
@@ -287,12 +307,13 @@ export class AlpineWorld {
   /** What a tap at (x, y) CSS px means. More than one entry = too close to call. */
   pickAll(x: number, y: number): PickHit[] {
     const view = this.rig.view();
+    const reach = HUB_PICK_PX * Math.min(view.zoom, HUB_PICK_MAX_ZOOM);
     let best: { d: number; hit: PickHit } | null = null;
     for (const [id, place] of this.places) {
       const p = projectPoint(view, place.x, place.y, place.z);
       if (!onScreen(view, p)) continue;
       const d = Math.hypot(p.x - x, p.y - y);
-      if (d > HUB_PICK_PX || (best && d >= best.d)) continue;
+      if (d > reach || (best && d >= best.d)) continue;
       if (!this.field.checkSightline(view, place)) continue;
       best = { d, hit: { kind: 'hub', id: id === 'aiguille-rouge' ? 'aiguille-rouge-summit' : id, name: place.name } };
     }
@@ -415,8 +436,9 @@ export class AlpineWorld {
     if (!moving && this.rig.settled) this.lines.settle(this.rig.viewAt(this.rig.nearest));
     applyView(this.camera, view);
     const u = this.uniforms;
-    u.uCrop.value.set(view.cropX, view.cropY, 1 / view.zoom, 1 / view.zoom);
+    u.uCrop.value.set(...cropOf(view));
     u.uVeilY.value = view.veilY;
+    u.uLift.value = view.liftPx / view.height;
     u.uVP.value.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
     const p = this.camera.projectionMatrix.elements;
     u.uDepth.value.set(-p[10]!, p[14]!);

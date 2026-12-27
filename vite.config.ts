@@ -80,7 +80,8 @@ export default defineConfig(({ command, isPreview }) => {
         workbox: {
           skipWaiting: true,
           clientsClaim: true,
-          globPatterns: ['**/*.{js,css,html,svg,png,webp,json,woff2}'],
+          // txt: the licence of the font. Left out, a tap on it would be answered with index.html.
+          globPatterns: ['**/*.{js,css,html,svg,png,webp,json,woff2,txt}'],
           // Offline, any page the cache does not know becomes index.html. The rescue page must stay itself.
           navigateFallbackDenylist: [/\/sos\.html(?:$|\?)/],
           // That list is matched against path and query. Chat apps add a query of their own, and sos.html?from=x would be

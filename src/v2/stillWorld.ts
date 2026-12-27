@@ -4,6 +4,7 @@
  */
 import type { SkiDisplay, SkiGraph } from '@/engine/types';
 import { createFrame, type Frame, type TerrainMeta } from '@/world/frame';
+import { pointsOf, type Subject } from '@/world/framing';
 import { Heightfield } from '@/world/heightfield';
 import { onScreen, placesOf, projectLandmarks, projectPlace, type Place } from '@/world/landmarks';
 import { decodeHeightPng } from '@/world/png16';
@@ -22,6 +23,7 @@ export class StillWorld implements StageHandle {
   private resort: { graph: SkiGraph; display: SkiDisplay } | null = null;
   /** Someone has to change the picture: the image itself is drawn elsewhere. */
   onViewpoint: (id: ViewpointId) => void = () => {};
+  onLift: (px: number) => void = () => {};
 
   static async load(baseUrl: string, initial: ViewpointId, signal: AbortSignal): Promise<StillWorld> {
     const get = async (name: string) => {
@@ -40,7 +42,8 @@ export class StillWorld implements StageHandle {
   constructor(meta: TerrainMeta, private readonly field: Heightfield, initial: ViewpointId) {
     this.frame = createFrame(meta);
     this.places = placesOf(meta);
-    this.rig = new Rig(meta, { initial, reducedMotion: true });
+    // The images were taken at 32 degrees and always fill the height. Names must follow them, not the 3D camera.
+    this.rig = new Rig(meta, { initial, reducedMotion: true, fixedFov: true });
   }
 
   attach(resort: { graph: SkiGraph; display: SkiDisplay }): void {
@@ -63,6 +66,15 @@ export class StillWorld implements StageHandle {
 
   setScene(): void {}
   setVeil(): void {}
+
+  setLiftPx(px: number): void {
+    if (this.rig.setLiftPx(px)) this.onLift(this.rig.view().liftPx);
+  }
+
+  framing(subject: Subject): { x: number; y: number }[] {
+    const samples = 'place' in subject ? this.samplesOfPlace(subject.place) : subject.edges.flatMap((id) => this.samplesOf(id));
+    return pointsOf(samples, this.rig.viewAt(this.viewpoint), this.field);
+  }
 
   snapshot(): FrameSnapshot {
     const view = this.rig.view();
@@ -100,8 +112,17 @@ export class StillWorld implements StageHandle {
   }
 
   bestViewpointForHub(hubId: string): ViewpointId {
-    const p = this.places.get(hubId);
-    return this.lookFor(p ? [{ x: p.x, y: p.y, z: p.z, weight: 1 }] : []);
+    return this.lookFor(this.samplesOfPlace(hubId));
+  }
+
+  /** A hub, or any station or junction of the graph. */
+  private samplesOfPlace(id: string): Sample[] {
+    const p = this.places.get(id);
+    if (p) return [{ x: p.x, y: p.y, z: p.z, weight: 1 }];
+    const node = this.resort?.graph.nodes.find((n) => n.id === id);
+    if (!node) return [];
+    const { x, z } = this.frame.toWorld(node.lat, node.lon);
+    return [{ x, y: this.field.sampleMeshHeight(x, z), z, weight: 1 }];
   }
 
   bestViewpointForEdges(edgeIds: readonly string[]): ViewpointId {

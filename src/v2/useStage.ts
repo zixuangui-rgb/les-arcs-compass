@@ -26,6 +26,7 @@ export function useStage(resort: { graph: SkiGraph; display: SkiDisplay } | null
   /** The 3D picture has drawn its first frame and still has its context. */
   const [live, setLive] = useState(false);
   const [possible, setPossible] = useState(hasWebgl2);
+  const [stillLift, setStillLift] = useState(0);
   const frames = useMemo(() => new FrameStore(), []);
   const reducedMotion = useReducedMotion();
   const tap = useRef<(hits: PickHit[]) => void>(() => {});
@@ -49,13 +50,14 @@ export function useStage(resort: { graph: SkiGraph; display: SkiDisplay } | null
     if (!still) return;
     if (resort) still.attach(resort);
     still.onViewpoint = setViewpoint;
+    still.onLift = setStillLift;
   }, [still, resort]);
 
   // The still image follows the 3D picture, so that it is the right one the moment it is needed.
   useEffect(() => {
     still?.goTo(viewpoint);
     drawStill();
-  }, [still, viewpoint, live, drawStill]);
+  }, [still, viewpoint, live, drawStill, stillLift]);
 
   const setUp = useCallback((on: boolean) => {
     up.current = on;
@@ -100,6 +102,7 @@ export function useStage(resort: { graph: SkiGraph; display: SkiDisplay } | null
     stillProps: {
       viewpoint,
       world: still,
+      lift: stillLift,
       covered: live,
       onResize: drawStill,
       onViewpoint: setViewpoint,

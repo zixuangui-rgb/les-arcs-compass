@@ -2,9 +2,13 @@
  * What the interface knows about the picture. Two things answer to it: AlpineWorld, and StillWorld when there is
  * no 3D. No `three` in here.
  */
+import type { HubPoint } from '@/engine/types';
 import type { Frame } from '@/world/frame';
+import type { Subject } from '@/world/framing';
+import { hops } from '@/world/rig';
 import type { View } from '@/world/rig';
 import type { GpsProjection, LandmarkProjection, SceneInput, ViewpointId } from '@/world/types';
+import { zoneOf } from '@/world/viewpoint';
 
 export interface StageHandle {
   readonly frame: Frame;
@@ -12,6 +16,10 @@ export interface StageHandle {
   goTo(id: ViewpointId, instant?: boolean): void;
   setScene(input: SceneInput): void;
   setVeil(full: number | null): void;
+  /** Moves the whole picture up, away from the words. 0 = the accepted picture. */
+  setLiftPx(px: number): void;
+  /** Where a subject stands in CSS px once the camera has arrived, before any lift. */
+  framing(subject: Subject): { x: number; y: number }[];
   bestViewpointForEdges(edgeIds: readonly string[]): ViewpointId;
   bestViewpointForHub(hubId: string): ViewpointId;
   project(id: string): LandmarkProjection | null;
@@ -37,6 +45,17 @@ export const NEIGHBOURS: Record<ViewpointId, Partial<Record<Direction, Viewpoint
 
 /** The label on the summit stands at the surveyed peak; the place one can go to is the lift station below it. */
 export const hubIdOf = (landmarkId: string): string => (landmarkId === 'aiguille-rouge' ? 'aiguille-rouge-summit' : landmarkId);
+
+/** The places somebody may be standing at: first those in the picture, then those one move away. The destination is no answer. */
+export function hubsNear(hubs: readonly HubPoint[], frame: Frame | null, viewpoint: ViewpointId, goal: string | null): HubPoint[] {
+  const rest = hubs.filter((h) => h.id !== goal);
+  if (!frame) return rest;
+  const moves = (h: HubPoint) => {
+    const { x, z } = frame.toWorld(h.lat, h.lon);
+    return hops(viewpoint, zoneOf(frame, x, z)).length;
+  };
+  return rest.map((h) => [moves(h), h] as const).sort(([a], [b]) => a - b).map(([, h]) => h);
+}
 
 export interface FrameSnapshot {
   landmarks: LandmarkProjection[];

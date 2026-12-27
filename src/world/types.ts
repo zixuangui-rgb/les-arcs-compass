@@ -28,8 +28,8 @@ export type SceneRoute = Pick<RouteResult, 'ok' | 'edgeIds'>;
 export type ScenePlan =
   | { kind: 'idle' }
   | { kind: 'return'; plan: SceneReturn }
-  /** `unverifiedDownload`: the answer of isUnverifiedDownloadRoute(). True = nothing is drawn. */
-  | { kind: 'route'; route: SceneRoute; unverifiedDownload?: boolean }
+  /** `unverifiedDownload`: the answer of isUnverifiedDownloadRoute(). True = nothing is drawn. Required: nobody may forget to ask. */
+  | { kind: 'route'; route: SceneRoute; unverifiedDownload: boolean }
   | { kind: 'meetup'; a: SceneRoute; b: SceneRoute };
 
 export interface SceneInput {
@@ -41,8 +41,8 @@ export interface SceneInput {
    */
   lifts: ReadonlyMap<string, LiftClass>;
   plan: ScenePlan;
-  /** Past the last lift or after dark: nothing invites, every piste and lift is a quiet trace. */
-  muted?: boolean;
+  /** Past the last lift or after dark: nothing invites, every piste and lift is a quiet trace. Required, for the same reason. */
+  muted: boolean;
   /** Edges of the step on screen: full colour, the rest of the route is paler. Empty = all full. */
   activeStepEdgeIds?: readonly string[];
 }
@@ -65,6 +65,8 @@ export interface LandmarkProjection {
   stemEndY: number;
   occluded: boolean;
   inFrame: boolean;
+  /** The name stands to the right of the place, on a level leader. */
+  beside?: boolean;
   /** A name at the edge of the frame that leads to another viewpoint. `y` is then the top of the text. */
   isEdgeHint?: boolean;
   edgeDir?: 'left' | 'right';

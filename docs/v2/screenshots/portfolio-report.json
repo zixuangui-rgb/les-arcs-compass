@@ -15,28 +15,128 @@
     "13-idle-se-375.png",
     "14-desktop-1440.png",
     "15-sos-nojs-390.png",
-    "16-sos-card-nojs-390.png"
+    "16-sos-card-nojs-390.png",
+    "17-route-step2-390.png",
+    "18-long-trap-warning-390.png",
+    "19-meetup-colorblind.png"
   ],
+  "renderer": "ANGLE metal",
+  "precachesFontLicence": true,
+  "standsClear": {
+    "07-place-surface-390.png": {
+      "arc-2000-bowl": {
+        "y": 513.4,
+        "mistFrom": 717.4,
+        "liftPx": 98
+      }
+    },
+    "08-active-route-390.png": {
+      "ucpa-1600": {
+        "y": 504.4,
+        "mistFrom": 555.6,
+        "liftPx": 154
+      }
+    },
+    "09-meetup-dual-390.png": {
+      "arc-1800-mille8": {
+        "y": 560.8,
+        "mistFrom": 603.6,
+        "liftPx": 83
+      }
+    },
+    "11-return-1515-390.png": {
+      "arc-1800-mille8": {
+        "y": 537.8,
+        "mistFrom": 555.6,
+        "liftPx": 106
+      }
+    },
+    "12-after-dark-390.png": {
+      "col-de-la-chal": {
+        "y": 199.9,
+        "mistFrom": 547.6,
+        "liftPx": 108
+      }
+    }
+  },
+  "stepLayout": {
+    "390": {
+      "steps": 13,
+      "overlaps": 0,
+      "longest": "Accès Peisey-Vallandry"
+    },
+    "375": {
+      "steps": 13,
+      "overlaps": 0,
+      "longest": "Accès Peisey-Vallandry"
+    },
+    "320": {
+      "steps": 13,
+      "overlaps": 0,
+      "longest": "Accès Peisey-Vallandry"
+    }
+  },
+  "meetupDual": {
+    "triangles": 293593,
+    "limit": 300000,
+    "drawCalls": 8,
+    "segments": 32254
+  },
+  "wechatTicket": {
+    "savableImage": true,
+    "sendButton": false
+  },
+  "afterDark": {
+    "telHrefs": [
+      "tel:+33479078566",
+      "tel:112"
+    ],
+    "underlined": true
+  },
+  "longTraps": {
+    "Lys": {
+      "warning": "后段回不来，按指示转出",
+      "next": "然后 跟蓝牌 Rhonaz"
+    },
+    "Premiers Virages": {
+      "warning": "后段回不来，按指示转出",
+      "next": "然后 步行换道"
+    }
+  },
+  "oldFix": {
+    "fresh": "回 UCPA 现在动身",
+    "afterSixMinutes": "回 UCPA"
+  },
   "sosChecks": {
     "noJs": {
       "telHrefs": [
         "tel:+33479078566",
         "tel:112"
       ],
-      "injuredCardVisible": true
+      "cards": {
+        "fr-stuck": "opened and closed",
+        "fr-injured": "opened and closed",
+        "fr-lost": "opened and closed",
+        "fr-download": "opened and closed"
+      }
     },
     "mainBundleBlocked": {
-      "staticSosVisible": true,
-      "href": "sos.html"
+      "clickedThrough": true,
+      "url": "http://127.0.0.1:4199/les-arcs-compass/sos.html",
+      "telHrefs": [
+        "tel:+33479078566",
+        "tel:112"
+      ]
     },
     "offlineWeChatQuery": {
       "url": "http://127.0.0.1:4199/les-arcs-compass/sos.html?from=singlemessage",
       "telHrefs": [
         "tel:+33479078566",
         "tel:112"
-      ],
-      "isSosPage": true
+      ]
     }
   },
-  "consoleErrors": []
+  "offlineLicence": "http://127.0.0.1:4199/les-arcs-compass/fonts/OFL-B612.txt",
+  "consoleErrors": [],
+  "failures": []
 }

@@ -15,8 +15,10 @@ import type { useResortState } from '@/hooks/useResortState';
 import { saveLastFix } from '@/state/lastFix';
 import { useMountainClock } from '@/state/mountainClock';
 import type { SkillCeiling } from '@/state/profile';
-import { closureIdsFor, departureAt, heldDeparture, squadsFor } from '@/state/stepState';
-import type { SquadId } from '@/state/stepState';
+import { closureIdsFor, departureAt, followPhone, heldDeparture, ownSquad, squadsFor } from '@/state/stepState';
+import type { SquadId, Starts } from '@/state/stepState';
+import { liftFor, veilOf } from '@/world/framing';
+import type { Covered, Subject } from '@/world/framing';
 import type { PickHit, SceneInput, ScenePlan } from '@/world/types';
 import { AboutSurface } from './AboutSurface';
 import { BottomAnchors } from './BottomAnchors';
@@ -28,22 +30,20 @@ import { MeetupTicket } from './MeetupTicket';
 import { MistStrip } from './MistStrip';
 import { NoticeLine } from './NoticeLine';
 import { PlaceSurface } from './PlaceSurface';
-import { buildRoute, countedFrom, deadlineOf, isQuiet, originLine, originOfCandidate, originOfEdge, originOfHub, placeOffer, routeOptionsOf } from './routeModel';
+import { buildRoute, countedFrom, deadlineOf, hereLine, isQuiet, originLine, originOfCandidate, originOfEdge, originOfHub, placeOffer, routeOptionsOf, stillThere } from './routeModel';
 import type { Origin } from './routeModel';
 import { AskStrip, RouteStrip } from './RouteStrip';
-import { NEIGHBOURS } from './stage';
+import { hubsNear, NEIGHBOURS } from './stage';
 import type { Direction } from './stage';
 import { TopBar } from './TopBar';
-import { dismiss, IDLE, resumable } from './uiState';
+import { dismiss, IDLE, resumable, SOLID_SURFACES } from './uiState';
 import type { Notice, UiState } from './uiState';
 import type { Stage } from './useStage';
 
-/** On skis an older fix is another place. */
-const FIX_COUNTS_MS = 5 * 60_000;
 /** A sheet rises under the finger: the second tap of a glove must not land on what has just appeared. */
 const TAP_GUARD_MS = 350;
-/** Air between the full mist and the first line of text. */
-const MIST_ABOVE_TEXT_PX = 10;
+/** In here the arrow keys belong to what has the focus, not to the mountain. */
+const OWN_KEYS = '[role="dialog"], [role="group"], .strip, .surface, select, input, textarea';
 
 const subscribeToHash = (run: () => void) => {
   window.addEventListener('hashchange', run);
@@ -80,11 +80,12 @@ export function Compass({ graph, display, stage, resort, startHome }: CompassPro
   const { handle } = stage;
 
   const [ui, setUi] = useState<UiState>(IDLE);
-  const [origin, setOrigin] = useState<Origin | null>(null);
+  /** Where they were when they last said so, or when the phone did. Read `origin` below: it knows how old that is. */
+  const [stored, setStored] = useState<Origin | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [grades, setGrades] = useState<Partial<Record<SquadId, SkillCeiling>>>({});
-  const [starts, setStarts] = useState<Partial<Record<SquadId, string>>>({});
-  const [textTop, setTextTop] = useState<number | null>(null);
+  const [starts, setStarts] = useState<Starts>({ startAId: HOME_HUB, startBId: HOME_HUB, apart: false });
+  const [covered, setCovered] = useState<Covered | null>(null);
   const wechat = useMemo(() => /MicroMessenger/i.test(navigator.userAgent), []);
 
   const hubOf = useCallback((id: string) => graph.hubs.find((h) => h.id === id), [graph]);
@@ -94,7 +95,7 @@ export function Compass({ graph, display, stage, resort, startHome }: CompassPro
   /* ---------- Where from ---------- */
 
   const move = (to: Origin | null) => {
-    setOrigin(to);
+    setStored(to);
     setProgress(null);
   };
 
@@ -124,8 +125,11 @@ export function Compass({ graph, display, stage, resort, startHome }: CompassPro
 
   /* ---------- The way ---------- */
 
-  const routeKey = goal && origin && !ask ? goal : null;
+  const routeKey = goal && stored && !ask ? goal : null;
   const underWay = progress !== null && progress.goal === routeKey && progress.step > 0;
+  // The clock ticks once a minute and brings this with it. An old fix must not set an hour or light a run.
+  const origin = stored && stillThere(stored, Date.now(), underWay) ? stored : null;
+  const lapsed = routeKey !== null && origin === null;
   const mode = routeKey === HOME_HUB ? 'return' : 'plan';
   const departAt = heldDeparture(underWay, progress?.startedAt ?? null, now) ?? departureAt(mode, now);
   const from = origin?.id ?? null;
@@ -150,10 +154,16 @@ export function Compass({ graph, display, stage, resort, startHome }: CompassPro
     requestGps();
   }, [caughtByDusk, requestGps]);
 
+  // Looking at a way that began at an old fix: ask again, by the phone first.
+  useEffect(() => {
+    if (!lapsed) return;
+    setUi((s) => (s.kind === 'route' ? { ...s, ask: 'locate', notice: null } : s));
+    requestGps();
+  }, [lapsed, requestGps]);
+
   const openRoute = (to: string) => {
     const resuming = progress?.goal === to && progress.step > 0;
-    const old = origin?.gpsAtMs != null && Date.now() - origin.gpsAtMs > FIX_COUNTS_MS && !resuming;
-    const unknown = origin === null || old;
+    const unknown = stored === null || !stillThere(stored, Date.now(), resuming);
     setUi({ kind: 'route', goal: to, ask: unknown ? 'locate' : null, notice: null });
     if (unknown) requestGps();
   };
@@ -182,22 +192,34 @@ export function Compass({ graph, display, stage, resort, startHome }: CompassPro
   const meetingAt = ui.kind === 'meetup' && !ui.received ? ui.hubId : null;
   const setup = useMemo<MeetupSetup>(() => {
     const { squadA, squadB } = squadsFor(profile);
-    const here = origin?.id ?? HOME_HUB;
     return {
       squadA: { ...squadA, maxGrade: grades.A ?? squadA.maxGrade },
       squadB: { ...squadB, maxGrade: grades.B ?? squadB.maxGrade },
-      startA: starts.A ?? here,
-      startB: starts.B ?? here,
+      startA: starts.startAId,
+      startB: starts.startBId,
     };
-  }, [profile, grades, starts, origin?.id]);
+  }, [profile, grades, starts]);
+  // The squad of whoever holds the phone goes where the phone goes. A fix that has lapsed takes its start along.
+  const phoneAt = useRef(HOME_HUB);
+  useEffect(() => {
+    const here = from ?? HOME_HUB;
+    const last = phoneAt.current;
+    phoneAt.current = here;
+    if (here === last) return;
+    const own = ownSquad(profile);
+    setStarts((s) => (from !== null || (own === 'A' ? s.startAId : s.startBId) === last ? followPhone(s, here, own) : s));
+  }, [from, profile]);
   const meetDepart = departureAt('plan', now);
   const meeting = meetingAt !== null;
   const plans = useMemo(() => (meeting ? meetupPlans(graph, setup, closedEdgeIds, meetDepart) : []), [meeting, graph, setup, closedEdgeIds, meetDepart]);
   const plan = plans.find((p) => p.hub.id === meetingAt) ?? plans[0] ?? null;
   const startChoices = useMemo(() => {
     const villages: { id: string; shortName: string }[] = graph.hubs.filter((h) => h.meetup);
-    return origin && !villages.some((h) => h.id === origin.id) ? [...villages, { id: origin.id, shortName: origin.label ?? '所选位置' }] : villages;
-  }, [graph, origin]);
+    const extra = new Map<string, string>();
+    if (origin) extra.set(origin.id, origin.label ?? '所选位置');
+    for (const id of [starts.startAId, starts.startBId]) if (!extra.has(id)) extra.set(id, hubOf(id)?.shortName ?? '所选位置');
+    return [...villages, ...[...extra].filter(([id]) => !villages.some((h) => h.id === id)).map(([id, shortName]) => ({ id, shortName }))];
+  }, [graph, hubOf, origin, starts]);
 
   /* ---------- A friend's link ---------- */
 
@@ -229,19 +251,26 @@ export function Compass({ graph, display, stage, resort, startHome }: CompassPro
   );
   useEffect(() => handle?.setScene(scene), [handle, scene]);
 
+  // What the words are about. The picture turns to it once per step and place; after that the finger decides.
+  const standing = model && model.kind !== 'steps' ? from : null;
+  const spot = ui.kind === 'place' ? ui.hubId : (standing ?? received?.plan.hubId ?? plan?.hub.id ?? null);
+  const subjectKey = current && model ? `step:${model.key}:${step}` : spot !== null ? `${ui.kind}:${spot}` : null;
+  const subject = useMemo<Subject | null>(() => (current ? { edges: current.edgeIds } : spot !== null ? { place: spot } : null), [subjectKey]);
+  useEffect(() => {
+    // A place that was tapped is on the screen already, or openPlace() has turned to it.
+    if (!handle || !subject || ui.kind === 'place') return;
+    handle.goTo('place' in subject ? handle.bestViewpointForHub(subject.place) : handle.bestViewpointForEdges(subject.edges));
+  }, [handle, subject]);
+
+  // The mist rises behind the words, and the mountain makes room for them. After goTo(), which says where the picture will be.
+  const noted = ui.kind === 'idle';
+  const { viewpoint } = stage;
   useEffect(() => {
     if (!handle) return;
-    const height = window.innerHeight;
-    handle.setVeil(textTop === null ? null : Math.max(textTop - MIST_ABOVE_TEXT_PX, 0) / height);
-  }, [handle, textTop]);
-
-  // The picture turns to what the words are about, once per step and place. After that the finger decides.
-  const lookAt = current && model ? `step:${model.key}:${step}` : received ? `hub:${received.plan.hubId}` : plan ? `hub:${plan.hub.id}` : null;
-  useEffect(() => {
-    if (!handle || lookAt === null) return;
-    if (current) handle.goTo(handle.bestViewpointForEdges(current.edgeIds));
-    else handle.goTo(handle.bestViewpointForHub(lookAt.slice(4)));
-  }, [handle, lookAt]);
+    handle.setVeil(covered && !covered.sheet ? veilOf(covered) : null);
+    // One line about a tapped run is no reason to pull the run away from under the finger.
+    handle.setLiftPx(covered && !noted ? liftFor(subject ? handle.framing(subject) : [], covered) : 0);
+  }, [handle, covered, noted, subject, viewpoint]);
 
   /* ---------- Taps ---------- */
 
@@ -277,14 +306,17 @@ export function Compass({ graph, display, stage, resort, startHome }: CompassPro
     choose(hits[0]!);
   };
 
+  /** How far along they were when the sign was read. Taken back, they are there again. */
+  const before = useRef<Progress | null>(null);
   const close = (edgeIds: readonly string[], name: string, start?: Origin) => {
     const shut = new Set(closedEdgeIds.map(facilityOf));
     // What was closed before stays closed when this is taken back.
     const added = edgeIds.filter((id) => !shut.has(facilityOf(id)));
     addClosedEdges(edgeIds);
     setProgress(null);
-    if (start) setOrigin(start);
-    say({ text: `${name} 已标关闭`, action: { label: '撤销', edgeIds: added, origin } });
+    if (start) setStored(start);
+    before.current = progress;
+    say({ text: `${name} 已标关闭`, action: { label: '撤销', edgeIds: added, origin: stored } });
   };
 
   /** People read the sign where they stand, so the new way starts at this step, not where the old one began. */
@@ -301,7 +333,10 @@ export function Compass({ graph, display, stage, resort, startHome }: CompassPro
     if (action.label === '改') return setUi((s) => ({ kind: 'skill', resume: resumable(s) }));
     if (action.label === '这里关了') return close(action.edgeIds, action.name);
     if (action.edgeIds.length > 0) toggleClosedEdges([...action.edgeIds]);
-    if (action.origin !== undefined) move(action.origin);
+    if (action.origin !== undefined) {
+      setStored(action.origin);
+      setProgress(before.current);
+    }
     say(null);
   };
 
@@ -309,14 +344,16 @@ export function Compass({ graph, display, stage, resort, startHome }: CompassPro
 
   /* ---------- Keys, the back button, gloves ---------- */
 
+  /** A sheet is open: what lies behind it takes neither the keyboard nor a finger. */
+  const solid = SOLID_SURFACES[ui.kind] > 0;
+
   const escape = () => setUi((s) => (s.kind === 'route' && s.ask === 'choose' && origin ? { ...s, ask: null } : dismiss(s, 'key')));
   const onKey = (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
     if (e.key === 'Escape') return escape();
     const way = ({ ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' } as Record<string, Direction>)[e.key];
     const on = document.activeElement;
-    // Inside a sheet or a list the arrows belong to it.
-    if (!way || (on && on !== document.body && !on.matches('button, a')) || ui.kind === 'ticket') return;
+    if (!way || solid || on?.closest(OWN_KEYS)) return;
     const to = NEIGHBOURS[stage.viewpoint][way];
     if (to) {
       e.preventDefault();
@@ -369,7 +406,7 @@ export function Compass({ graph, display, stage, resort, startHome }: CompassPro
 
   /* ---------- One thing at a time ---------- */
 
-  const strip = { solid: !stage.live, onTop: setTextTop };
+  const strip = { solid: !stage.live, onCover: setCovered };
   const content = () => {
     switch (ui.kind) {
       case 'idle':
@@ -387,6 +424,7 @@ export function Compass({ graph, display, stage, resort, startHome }: CompassPro
             key={hub.id}
             hub={hub}
             offer={placeOffer(graph, hub, from, options, now)}
+            onCover={setCovered}
             onGo={() => openRoute(hub.id)}
             onMeet={() => setUi({ kind: 'meetup', hubId: hub.id, editing: false, received: null })}
           />
@@ -397,10 +435,10 @@ export function Compass({ graph, display, stage, resort, startHome }: CompassPro
           <AskStrip
             key="ask"
             {...strip}
-            trouble={ui.ask === 'choose' && gpsStatus !== 'locating' ? null : trouble}
+            trouble={ui.ask === 'choose' ? null : trouble}
             accuracyM={position?.accuracyM ?? null}
             candidates={ui.ask === 'locate' && gpsStatus === 'ready' && match?.status === 'ambiguous' ? match.candidates : []}
-            hubs={graph.hubs}
+            hubs={hubsNear(graph.hubs, handle?.frame ?? null, stage.viewpoint, ui.goal)}
             onCandidate={(c: GpsCandidate) => answer(originOfCandidate(c, position?.acquiredAtMs ?? null))}
             onHub={(hub: HubPoint) => answer(originOfHub(hub))}
             onLocate={() => {
@@ -416,8 +454,8 @@ export function Compass({ graph, display, stage, resort, startHome }: CompassPro
             model={model}
             step={step}
             clusters={clusters}
-            origin={originLine(origin, hubOf(origin.id) !== undefined, clusters)}
-            rescuePhone={display.info.pisteRescuePhone}
+            origin={(model.kind === 'refused' ? hereLine : originLine)(origin, hubOf(origin.id) !== undefined, clusters)}
+            info={display.info}
             notice={ui.notice}
             canClose={current !== undefined && closureIdsFor(graph, current).length > 0}
             onStep={(next) => {
@@ -461,7 +499,10 @@ export function Compass({ graph, display, stage, resort, startHome }: CompassPro
             onNext={() => plan && setUi({ ...ui, hubId: plans[(plans.indexOf(plan) + 1) % plans.length]!.hub.id })}
             onEdit={() => setUi({ ...ui, editing: !ui.editing })}
             onGrade={(squad, grade) => setGrades((g) => ({ ...g, [squad]: grade }))}
-            onStart={(squad, id) => setStarts((s) => ({ ...s, [squad]: id }))}
+            onStart={(squad, id) => setStarts((s) => {
+              const [startAId, startBId] = squad === 'A' ? [id, s.startBId] : [s.startAId, id];
+              return { startAId, startBId, apart: startAId !== startBId };
+            })}
             onTicket={() => {
               if (!plan) return;
               // Without the query: a sender's ?now= must not put the whole group on demo time.
@@ -488,40 +529,51 @@ export function Compass({ graph, display, stage, resort, startHome }: CompassPro
     }
   };
 
-  const covered = ui.kind === 'ticket';
+  const ticket = ui.kind === 'ticket';
+  // Below a sheet that spans the screen there is nothing to see. One that stands on the left hides only the left.
+  const until = covered && (!covered.sheet || covered.right > covered.width * 0.9) ? covered.top : null;
   return (
     <div className="overlay">
-      {!covered && (
-        <TopBar
-          profile={profile}
-          open={ui.kind === 'skill'}
-          viewpoint={stage.viewpoint}
-          onOpen={openSkill}
-          onProfile={(next, done) => {
-            setProfile(next);
-            setProgress(null);
-            if (done) setUi((s) => (s.kind === 'skill' ? s.resume : s));
-          }}
-          onViewpoint={stage.goTo}
-        />
-      )}
-      {!covered && ui.kind !== 'skill' && (
-        <LandmarksLayer frames={stage.frames} handle={handle} fix={position} until={textTop} onPlace={openPlace} onViewpoint={stage.goTo} />
-      )}
+      <div className="contents" inert={solid}>
+        {!ticket && (
+          <TopBar
+            profile={profile}
+            open={ui.kind === 'skill'}
+            viewpoint={stage.viewpoint}
+            onOpen={openSkill}
+            onProfile={(next, done) => {
+              setProfile(next);
+              setProgress(null);
+              if (done) setUi((s) => (s.kind === 'skill' ? s.resume : s));
+            }}
+            onViewpoint={stage.goTo}
+          />
+        )}
+        {!ticket && ui.kind !== 'skill' && (
+          <LandmarksLayer
+            frames={stage.frames} handle={handle} fix={position} until={until} except={ui.kind === 'place' ? ui.hubId : null}
+            onPlace={openPlace} onViewpoint={stage.goTo}
+          />
+        )}
+      </div>
       <div className="contents" onClickCapture={guard}>
         {content()}
       </div>
-      <BottomAnchors
-        deadline={deadline}
-        footnote={footnote}
-        onHome={goHome}
-        onSos={() => {
-          if (gps.lastFix) saveLastFix(gps.lastFix);
-          // Whoever needs help is really out there. No demo time comes back after that.
-          setSimulatedMinutes(null);
-        }}
-        onAbout={covered ? null : () => setUi({ kind: 'about' })}
-      />
+      {/* Away, not gone, while the ticket is open: a screenshot of it holds no word of the app. The static SOS of index.html
+          still sees data-sos-live and stays away too, and comes back as always when React goes down. */}
+      <div className={ticket ? 'hidden' : 'contents'} inert={ticket}>
+        <BottomAnchors
+          deadline={deadline}
+          footnote={footnote}
+          onHome={goHome}
+          onSos={() => {
+            if (gps.lastFix) saveLastFix(gps.lastFix);
+            // Whoever needs help is really out there. No demo time comes back after that.
+            setSimulatedMinutes(null);
+          }}
+          onAbout={() => setUi({ kind: 'about' })}
+        />
+      </div>
     </div>
   );
 }

@@ -87,7 +87,7 @@ function actionOf(step: RouteStep, trapClusterIds: ReadonlySet<string>): string 
 export const formatStepHeader = (index: number, total: number, step: RouteStep, trapClusterIds: ReadonlySet<string>): string =>
   `${index + 1} / ${total} · ${actionOf(step, trapClusterIds)}`;
 
-/** The step as one instruction, also used for `下一步`. */
+/** The step as one instruction, also used after `然后`. */
 export function formatStepSignpost(
   graph: SkiGraph,
   step: RouteStep,
@@ -121,6 +121,10 @@ export function formatStepSignpost(
 /** Where a route starts, unless the place is a run nobody should be sent back to by name. */
 export const originSignpost = (label: string, edgeId: string | null, trapClusterIds: ReadonlySet<string>): string =>
   edgeId !== null && trapClusterIds.has(edgeId) ? '从所选位置出发' : `从 ${label} 附近出发`;
+
+/** The same place while no way is offered: nobody sets off from it. */
+export const hereSignpost = (label: string | null, isHub: boolean, edgeId: string | null, trapClusterIds: ReadonlySet<string>): string =>
+  label === null || (edgeId !== null && trapClusterIds.has(edgeId)) ? '你在所选位置' : isHub ? `你在 ${label}` : `你在 ${label} 附近`;
 
 /** The one place where a trap may be named: the warning not to go there. null = the fork needs no words. */
 export function junctionSignpost(alert: JunctionAlert): string | null {
@@ -171,14 +175,16 @@ export interface ReturnCopy {
   lines: string[];
   /** Show the rescue number right here, as a link. The number itself comes from `display.info`. */
   showRescue: boolean;
+  /** And the European number beside it: the piste patrol goes home when the pistes close, the emergency centre does not. */
+  showEmergency: boolean;
   /** Offer `改`. Only where another setting could really help: no setting brings the hour back. */
   offerChange: boolean;
 }
 
 type ReturnStatus = ReturnPlan['status'];
 
-const say = (lines: string[]): ReturnCopy => ({ lines, showRescue: false, offerChange: false });
-const refuse = (lines: string[], offerChange = false): ReturnCopy => ({ lines, showRescue: true, offerChange });
+const say = (lines: string[]): ReturnCopy => ({ lines, showRescue: false, showEmergency: false, offerChange: false });
+const refuse = (lines: string[], more: Partial<ReturnCopy> = {}): ReturnCopy => ({ lines, showRescue: true, showEmergency: false, offerChange: false, ...more });
 const before = (plan: ReturnPlan): string[] =>
   plan.latestDepartureMinutes === null ? [] : [`${toClock(plan.latestDepartureMinutes)} 前动身。`];
 
@@ -210,22 +216,26 @@ export const RETURN_COPY: Record<ReturnStatus, (plan: ReturnPlan, context: Retur
   },
 
   after_dark: (_plan, { clockMinutes }) => {
-    if (clockMinutes >= EARLIEST_SUNSET) return refuse(['天黑了，不再给滑行路线。', '留在有人处，打雪道救援。']);
+    if (clockMinutes >= EARLIEST_SUNSET) return refuse(['天黑了，不再给滑行路线。', '留在有人处，打雪道救援。'], { showEmergency: true });
     // Between the engine's limit and sunset it is still light. Saying otherwise would cost all trust.
-    return refuse([clockMinutes >= HOME_BY ? '太晚了，不再给滑行路线。' : '天黑前滑不到了，不给滑行路线。', '找缆车工作人员。']);
+    return refuse([clockMinutes >= HOME_BY ? '太晚了，不再给滑行路线。' : '天黑前滑不到了，不给滑行路线。', '找缆车工作人员。'], { showEmergency: true });
   },
 
   too_late: (plan, { inVillage }) => {
     const lines = inVillage ? ['缆车和班车都赶不上了。', '留在室内，叫出租车。'] : ['滑回去来不及了。', '找缆车工作人员。'];
     const late = plan.backupKind === 'ski_late' ? plan.backup?.steps.find((s) => s.kind === 'lift') : undefined;
-    return refuse(late?.name ? lines.concat(`去 ${late.name} 站问还开不开。`) : lines);
+    return refuse(late?.name ? lines.concat(`去 ${late.name} 站问还开不开。`) : lines, { showEmergency: !inVillage });
   },
 
-  no_route: (_plan, { maxGrade }) => refuse([`没有${RUN[maxGrade]}以内的路回 UCPA。`, '找缆车工作人员。'], true),
+  no_route: (_plan, { maxGrade }) => refuse([`没有${RUN[maxGrade]}以内的路回 UCPA。`, '找缆车工作人员。'], { offerChange: true }),
 };
 
 /** What to say about a way home. Never says where the person is: only call it once the start is confirmed. */
 export function returnSignpost(plan: ReturnPlan, context: ReturnContext): ReturnCopy {
   const copy = RETURN_COPY[plan.status](plan, context);
-  return plan.noFreeNavette ? { lines: copy.lines.concat('这里没有到 1600 的免费班车。'), showRescue: copy.showRescue, offerChange: copy.offerChange } : copy;
+  return plan.noFreeNavette ? { ...copy, lines: copy.lines.concat('这里没有到 1600 的免费班车。') } : copy;
 }
+
+/** The same sentences as one short line above a step: `现在动身，15:19 最晚`. */
+export const briefly = (lines: readonly string[]): string =>
+  lines.join('').replace(/。$/, '').replaceAll('。', '，').replace(/(\d) 是最晚/, '$1 最晚');

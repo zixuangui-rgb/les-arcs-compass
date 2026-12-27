@@ -17,6 +17,8 @@ export const TILT_MIN = -2.0;
 export const TILT_MAX = 1.5;
 const TAU_MS = 160;
 export const GLIDE_MS = 1200;
+/** The picture makes room for words as fast as the mist rises behind them. */
+export const LIFT_MS = 240;
 export const SNAP_AT = 0.35;
 export const SNAP_LEAD_S = 0.18;
 /** Touches that start this close to the screen edge belong to the system back gesture. */
@@ -26,6 +28,7 @@ const TAP_PX = 12;
 const RAD = Math.PI / 180;
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
+export const smooth = (t: number) => t * t * (3 - 2 * t);
 
 /** Every graph edge has been checked for ground clearance (>= 1,390 m); nothing else is flown. */
 export const RIG_EDGES: readonly (readonly [ViewpointId, ViewpointId])[] = [
@@ -70,6 +73,8 @@ export interface View {
   /** Top left of the crop, 0..1 of the composed frame. */
   cropX: number;
   cropY: number;
+  /** The whole picture stands this many CSS px higher on the screen, zoomed or not. A shift, never a tilt. */
+  liftPx: number;
 }
 
 /** Columns right, up, forward. Right depends on the locked heading only. */
@@ -93,8 +98,11 @@ export function projectPoint(v: View, x: number, y: number, z: number): { x: num
   const k = v.height / 2 / Math.tan((v.vFovDeg / 2) * RAD) / Math.max(depth, 1e-3);
   const px = v.width / 2 + (dx * RIGHT.x + dz * RIGHT.z) * k;
   const py = v.height / 2 - (dy * c + ahead * s) * k;
-  return { x: (px - v.cropX * v.width) * v.zoom, y: (py - v.cropY * v.height) * v.zoom, depth };
+  return { x: (px - v.cropX * v.width) * v.zoom, y: (py - v.cropY * v.height) * v.zoom - v.liftPx, depth };
 }
+
+/** Top left and size of the picture on screen, 0..1 of the composed frame. The sky and the mist of the shader read the same. */
+export const cropOf = (v: View): [number, number, number, number] => [v.cropX, v.cropY + v.liftPx / v.zoom / v.height, 1 / v.zoom, 1 / v.zoom];
 
 /** What applyView needs from a THREE.PerspectiveCamera. */
 export interface CameraLike {
@@ -126,7 +134,8 @@ export function applyView(camera: CameraLike, v: View): void {
   camera.position.set(v.x, v.y, v.z);
   camera.lookAt(v.x + f.x * 10_000, v.y + f.y * 10_000, v.z + f.z * 10_000);
   // Also updates the projection matrix.
-  camera.setViewOffset(v.width, v.height, v.cropX * v.width, v.cropY * v.height, v.width / v.zoom, v.height / v.zoom);
+  const [x, y, w, h] = cropOf(v);
+  camera.setViewOffset(v.width, v.height, x * v.width, y * v.height, w * v.width, h * v.height);
   camera.updateMatrixWorld(true);
   assertLocked(camera);
 }
@@ -179,15 +188,20 @@ type Gesture =
 
 export interface RigOptions {
   reducedMotion?: boolean;
+  /** A picture that was taken at 32 degrees stays at 32 degrees, however wide the window is. */
+  fixedFov?: boolean;
   initial?: ViewpointId;
 }
 
 export class Rig {
   reducedMotion: boolean;
+  private readonly fixedFov: boolean;
   private readonly stops: Record<ViewpointId, Stop>;
   private path: Stop[];
   private readonly knobs: Knobs = { s: 0, zoom: 1, cropX: 0, cropY: 0, tilt: 0 };
   private glide: Glide | null = null;
+  private liftPx = 0;
+  private lifting: { t0: number | null; from: number; to: number } | null = null;
   private width = 390;
   private height = 844;
   private fingers: Finger[] = [];
@@ -202,6 +216,7 @@ export class Rig {
     }
     this.stops = stops;
     this.reducedMotion = options.reducedMotion ?? false;
+    this.fixedFov = options.fixedFov ?? false;
     this.path = [stops[options.initial ?? 'front-core']];
   }
 
@@ -210,8 +225,22 @@ export class Rig {
     this.height = Math.max(height, 1);
   }
 
+  /** Room for words at the bottom: the picture moves up, the camera and its heading stay. 0 = the accepted picture. Returns whether anything changes. */
+  setLiftPx(px: number): boolean {
+    const to = clamp(Math.round(px), 0, Math.floor(this.height / 2));
+    if ((this.lifting?.to ?? this.liftPx) === to) return false;
+    this.lifting = { t0: null, from: this.liftPx, to };
+    if (this.reducedMotion) this.endLift();
+    return true;
+  }
+
+  private endLift(): void {
+    if (this.lifting) this.liftPx = this.lifting.to;
+    this.lifting = null;
+  }
+
   get moving(): boolean {
-    return this.glide !== null;
+    return this.glide !== null || this.lifting !== null;
   }
 
   /** True while a finger holds the picture somewhere between two viewpoints. */
@@ -252,25 +281,29 @@ export class Rig {
     };
   }
 
+  private vFovDeg(): number {
+    return this.fixedFov ? V_FOV_DEG : effectiveVFovDeg(this.width / this.height);
+  }
+
   view(): View {
     const p = this.pose();
     const { zoom, cropX, cropY, tilt } = this.knobs;
     return {
       x: p.x, y: p.y, z: p.z, veilY: p.veilY,
       pitchDeg: p.pitchDeg + tilt,
-      vFovDeg: effectiveVFovDeg(this.width / this.height),
+      vFovDeg: this.vFovDeg(),
       width: this.width, height: this.height,
-      zoom, cropX, cropY
+      zoom, cropX, cropY, liftPx: this.liftPx
     };
   }
 
-  /** The accepted picture of a viewpoint, without zoom or tilt. */
+  /** The accepted picture of a viewpoint, without zoom, tilt or lift. */
   viewAt(id: ViewpointId): View {
     const { x, y, z, pitchDeg, veilY } = this.stops[id];
     return {
       x, y, z, pitchDeg, veilY,
-      vFovDeg: effectiveVFovDeg(this.width / this.height),
-      width: this.width, height: this.height, zoom: 1, cropX: 0, cropY: 0
+      vFovDeg: this.vFovDeg(),
+      width: this.width, height: this.height, zoom: 1, cropX: 0, cropY: 0, liftPx: 0
     };
   }
 
@@ -310,6 +343,24 @@ export class Rig {
 
   /** Advance to `now` (ms). Returns false once nothing moves any more. */
   step(now: number): boolean {
+    const lifting = this.stepLift(now);
+    return this.stepGlide(now) || lifting;
+  }
+
+  private stepLift(now: number): boolean {
+    const l = this.lifting;
+    if (!l) return false;
+    l.t0 ??= now;
+    const t = (now - l.t0) / LIFT_MS;
+    if (t >= 1) {
+      this.endLift();
+      return false;
+    }
+    this.liftPx = lerp(l.from, l.to, smooth(Math.max(t, 0)));
+    return true;
+  }
+
+  private stepGlide(now: number): boolean {
     const g = this.glide;
     if (!g) return false;
     g.t0 ??= now;
@@ -345,7 +396,7 @@ export class Rig {
     const k = this.knobs;
     this.gesture = {
       kind: 'pair', mode: 'open', gap: Math.max(Math.hypot(p.x - q.x, p.y - q.y), 1), y: my, zoom: k.zoom, tilt: k.tilt,
-      ax: k.cropX + mx / this.width / k.zoom, ay: k.cropY + my / this.height / k.zoom
+      ax: k.cropX + mx / this.width / k.zoom, ay: k.cropY + (my + this.liftPx) / this.height / k.zoom
     };
   }
 
@@ -428,7 +479,7 @@ export class Rig {
   /** Keep the composed point (ax, ay) under the CSS point (mx, my). */
   private setZoom(zoom: number, ax: number, ay: number, mx: number, my: number): void {
     this.knobs.zoom = clamp(zoom, 1, MAX_ZOOM);
-    this.setCrop(ax - mx / this.width / this.knobs.zoom, ay - my / this.height / this.knobs.zoom);
+    this.setCrop(ax - mx / this.width / this.knobs.zoom, ay - (my + this.liftPx) / this.height / this.knobs.zoom);
   }
 
   /** The crop never leaves the accepted picture, so zooming cannot reveal a new edge. */
@@ -441,7 +492,7 @@ export class Rig {
   zoomBy(factor: number, x: number, y: number): void {
     const k = this.knobs;
     if (this.glide) this.finish();
-    this.setZoom(k.zoom * factor, k.cropX + x / this.width / k.zoom, k.cropY + y / this.height / k.zoom, x, y);
+    this.setZoom(k.zoom * factor, k.cropX + x / this.width / k.zoom, k.cropY + (y + this.liftPx) / this.height / k.zoom, x, y);
     if (k.zoom < 1.001) this.setZoom(1, 0, 0, 0, 0);
   }
 

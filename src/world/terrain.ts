@@ -57,6 +57,7 @@ export function sharedUniforms(frame: Frame, textures: TerrainTextures) {
     uVeilTop: { value: look.veil.top },
     uVeilFull: { value: look.veil.full },
     uVeilY: { value: 0 },
+    uLift: { value: 0 },
     uVP: { value: new THREE.Matrix4() },
     uDepth: { value: new THREE.Vector2() },
     uNormal: { value: textures.normal },

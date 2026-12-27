@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import { CEILING_LABEL } from '@/state/profile';
 import type { SkiProfile, SkillCeiling } from '@/state/profile';
 import { VIEWPOINTS } from '@/world/types';
@@ -28,6 +29,14 @@ function Toggle({ label, on, onChange }: { label: string; on: boolean; onChange:
 
 /** Ink on the sky. The shader keeps these rows light enough in every viewpoint, so nothing lies behind the words. */
 export function TopBar({ profile, open, viewpoint, onOpen, onProfile, onViewpoint }: TopBarProps) {
+  // The word that was pressed gives way to others. Without this the keyboard would start again at the top of the page.
+  const skill = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(open);
+  useLayoutEffect(() => {
+    if (wasOpen.current === open) return;
+    wasOpen.current = open;
+    skill.current?.focus({ preventScroll: true });
+  }, [open]);
   if (open) {
     return (
       <div className="sky-row text-body" role="group" aria-label="水平">
@@ -38,6 +47,7 @@ export function TopBar({ profile, open, viewpoint, onOpen, onProfile, onViewpoin
               // Buttons, not radio buttons: an arrow key must not raise the level by itself.
               <button
                 key={maxGrade}
+                ref={current ? skill : undefined}
                 type="button"
                 aria-pressed={current}
                 className={`hit ${current ? 'font-bold' : ''}`}
@@ -61,7 +71,7 @@ export function TopBar({ profile, open, viewpoint, onOpen, onProfile, onViewpoin
   const next = VIEWPOINTS[(at + 1) % VIEWPOINTS.length]!;
   return (
     <div className="sky-row flex justify-between text-body">
-      <button type="button" aria-expanded={false} className="hit" onClick={onOpen}>
+      <button ref={skill} type="button" aria-expanded={false} className="hit" onClick={onOpen}>
         {CEILING_LABEL[profile.maxGrade]}
         <CaretDown />
       </button>
@@ -74,14 +84,14 @@ export function TopBar({ profile, open, viewpoint, onOpen, onProfile, onViewpoin
         {VIEWPOINT_NAME[viewpoint]}
         <Ticks count={VIEWPOINTS.length} active={at} />
       </button>
-      <div role="group" aria-label="机位" className="hidden items-center min-[960px]:flex">
+      <div role="group" aria-label="机位" className="hidden items-center gap-x-3 min-[960px]:flex">
         {VIEWPOINTS.map((id, i) => (
-          <span key={id} className="flex items-center">
-            {i > 0 && <span aria-hidden="true" className="px-1">·</span>}
+          <span key={id} className="flex items-center gap-x-3">
+            {i > 0 && <span aria-hidden="true">·</span>}
             <button
               type="button"
               aria-current={id === viewpoint || undefined}
-              className={`hit justify-center ${id === viewpoint ? 'font-bold' : ''}`}
+              className={`hit hit-word ${id === viewpoint ? 'font-bold' : ''}`}
               onClick={() => onViewpoint(id)}
             >
               {VIEWPOINT_NAME[id]}

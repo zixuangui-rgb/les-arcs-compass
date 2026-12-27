@@ -33,8 +33,8 @@ export function BottomAnchors({ deadline, footnote, onHome, onSos, onAbout }: Bo
       </a>
       {onAbout && (
         <button type="button" className="footnote right-[calc(var(--edge)+env(safe-area-inset-right,0px))] text-note text-ink-2" aria-label="© OpenStreetMap，关于" onClick={onAbout}>
-          {/* Beside a deadline a narrow phone has no room for the whole credit. It is one tap away, in 关于. */}
-          ©<span className={deadline ? 'hidden min-[440px]:inline' : undefined}>&nbsp;OpenStreetMap</span>
+          {/* Beside a deadline or a footnote a narrow phone has no room for the whole credit. It is one tap away, in 关于. */}
+          ©<span className={deadline || footnote ? 'hidden min-[440px]:inline' : undefined}>&nbsp;OpenStreetMap</span>
         </button>
       )}
     </>
