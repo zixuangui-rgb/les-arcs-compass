@@ -14,149 +14,141 @@
 
 </div>
 
-> **In English.** ArcCompass is an offline-first trail map for mixed-ability groups staying at UCPA Les Arcs 1600, France. Set the hardest colour you are willing to ski, and it plans routes within that limit, finds a place where two squads can meet and both still get home, and tells you the latest time to head back. It runs entirely in the browser: no account, no backend, no map tiles. The interface is in Chinese, with French cards to show to people on the mountain. **Unofficial. It does not know what is open today: always follow the signs and the pisteurs.**
+> **In English.** ArcCompass is an offline-first 3D alpine compass for mixed-ability friend groups staying at UCPA Les Arcs 1600, France. Built on real 27 m & 107 m Savoie elevation tiles rendered in Three.js along the natural 143° SE mountain spine (Pierre Novat × Eduard Imhof palette, B612 cockpit numerals, zero cards or glass boxes at rest), it highlights only runs within your ceiling, plans split-ability meetups where every squad still gets home before last lifts, and ships a standalone zero-JavaScript offline `sos.html` page with French pisteur cards. **Unofficial. It does not know what is open today: always follow on-mountain signs and pisteurs.**
 
-![桌面版：左边是山形示意，右边是手机界面](docs/screenshots/10-desktop-1280.png)
+![桌面版：真实 3D 地形、143° 锁定视角、松林雪道走廊与 UCPA 1600 木屋](docs/screenshots/14-desktop-1440.png)
 
 ## 不在雪场也能试
 
-路线和回程都跟时间有关。用下面的链接可以把时钟拨到白天：
+路线与回程判断都跟随法国当地时间。用下面的演示链接可以把时钟拨到白天或傍晚：
 
 | 链接 | 试什么 |
 |---|---|
-| [`?now=10:30`](https://zixuangui-rgb.github.io/les-arcs-compass/?now=10:30) 上午 | 点「汇合」，给两组人各选一个难度，看看能在哪里碰头 |
-| [`?now=15:15`](https://zixuangui-rgb.github.io/les-arcs-compass/?now=15:15) 傍晚前 | 点底部「回 UCPA 1600」，把位置选成 Arc 1950，看看还来不来得及 |
+| [`?now=10:30`](https://zixuangui-rgb.github.io/les-arcs-compass/?now=10:30) 上午 | 点山上的 `Arc 2000` 或切到 `1800` 点 `在这里碰头`，看黑道组与蓝道组在三维雪坡上分头汇合 |
+| [`?now=15:15`](https://zixuangui-rgb.github.io/les-arcs-compass/?now=15:15) 傍晚前 | 点左下 `回 UCPA`，选 `Arc 1800` 或 `Arc 2000`，看最晚动身时间与步进路线 |
+| [`?now=20:00`](https://zixuangui-rgb.github.io/les-arcs-compass/?now=20:00) 入夜 | 看全山雪道静音退为雪痕，直接给出雪道救援与 `112` 急救电话 |
+| [`sos.html`](https://zixuangui-rgb.github.io/les-arcs-compass/sos.html) 独立救援页 | 断网、禁用 JS 或主页面崩溃时仍可独立打开拨号与出示法语卡 |
 
-演示时间会标上「演示」。切到别的应用再回来，它会自动恢复成真实时间，免得昨天的演示变成今天的建议。
+演示时间下的汇合票会明确标出「演示」且不生成分享链接；切出应用再切回会自动恢复真实时间。
 
-## 长什么样
+## 真实 3D 画面
 
 <table>
   <tr>
-    <td width="33%" align="center"><img src="docs/screenshots/01-home-390.png" alt="首页地图，只突出蓝道以内的雪道" /></td>
-    <td width="33%" align="center"><img src="docs/screenshots/03-route-peek-stepper-390.png" alt="路线逐段查看，底部一行显示当前步骤" /></td>
-    <td width="33%" align="center"><img src="docs/screenshots/07-return-1515-390.png" alt="从 Arc 1950 回 UCPA，显示最晚动身时间" /></td>
+    <td width="33%" align="center"><img src="docs/screenshots/01-idle-front-390.png" alt="首屏前山 3D 视图：Aiguille Rouge、山脊后 Arc 2000、UCPA 1600 木屋" /></td>
+    <td width="33%" align="center"><img src="docs/screenshots/06-black-runs-390.png" alt="切换至黑道全山：红道长虚线与黑道炭黑短虚线" /></td>
+    <td width="33%" align="center"><img src="docs/screenshots/17-route-step2-390.png" alt="步进导航第 2 步：视角自动上抬，UCPA 与吊椅全程在雾线之上" /></td>
   </tr>
   <tr>
-    <td valign="top"><b>地图</b><br />瑞士地形图风格的等高线和晕渲，只突出你能滑的雪道</td>
-    <td valign="top"><b>一段一段看</b><br />面板收成一行，吊椅、雪道、步行逐段往下翻</td>
-    <td valign="top"><b>一键回 UCPA 1600</b><br />最晚几点动身，哪条路别顺着滑下去</td>
+    <td valign="top"><b>第 0 秒看懂山</b><br />锁定 143° 东南主轴：脚下是 UCPA 1600 赭色木屋，跨过前山山脊是 Arc 2000（空心圆引线），主峰 Aiguille Rouge 3 226 m 刺入天空。待机零方框、零毛玻璃，画面落定后 0 fps。</td>
+    <td valign="top"><b>不靠颜色也能读</b><br />蓝道实线、红道 16/4 长划、黑道 7/3 短划、缆车笔直加站点方点，统一带纸白留边。在深蓝雪影、背光松林与色盲模拟下均清晰可辨。</td>
+    <td valign="top"><b>步进路牌与现场关闭</b><br />展开路线时山体平滑上抬至雾线之上，牌名全宽展示；看到缆车或雪道临时关闭，点一下「这里关了」立即整道避开并重算。</td>
   </tr>
   <tr>
-    <td width="33%" align="center"><img src="docs/screenshots/04-meetup-390.png" alt="两组人的路线和汇合点" /></td>
-    <td width="33%" align="center"><img src="docs/screenshots/05-meetup-ticket-demo-390.png" alt="汇合票卡，写明地点、时间和备用地点" /></td>
-    <td width="33%" align="center"><img src="docs/screenshots/06-help-top-390.png" alt="求助页，顶部是雪道救援和 112 直拨" /></td>
+    <td width="33%" align="center"><img src="docs/screenshots/09-meetup-dual-390.png" alt="黑道组与蓝道组分头出发，松墨实心与赭红空心带在 Arc 1800 汇合" /></td>
+    <td width="33%" align="center"><img src="docs/screenshots/10-meetup-ticket-390.png" alt="瑞士印刷风格满屏汇合票" /></td>
+    <td width="33%" align="center"><img src="docs/screenshots/15-sos-nojs-390.png" alt="禁用 JavaScript 仍完整可用的独立 SOS 救援页" /></td>
   </tr>
   <tr>
-    <td valign="top"><b>混合小队汇合</b><br />两组各走各的难度，只推荐都到得了、也都回得来的地方</td>
-    <td valign="top"><b>一屏汇合卡</b><br />截屏发群，没网也能看；没等到人去哪，也写在上面</td>
-    <td valign="top"><b>求助</b><br />雪道救援和 112 直拨，还有可以全屏举给旁人看的法语卡</td>
+    <td valign="top"><b>分头滑，准时见</b><br />黑道组（松墨实心带）与蓝道组（赭红双边空心带）各滑各的难度，在三维山体上直观汇合，只推荐两边都能安全回 1600 的地点。</td>
+    <td valign="top"><b>一屏瑞士印刷汇合票</b><br />时间、地点、等待时限、没等到去哪与核对码一屏排清；微信内直接输出可长按转发的高清图，无网可看。</td>
+    <td valign="top"><b>零 JS 独立 `sos.html`</b><br />物理隔离于 Three.js 与主包，号码在构建期写入静态 HTML，哪怕断网、禁用脚本或 3D 崩溃也能一键拨号并全屏展开四张法语卡。</td>
   </tr>
 </table>
 
-## 为什么做这个
+## 为什么重做这版 3D
 
-一群朋友第一次来 Les Arcs，住在 UCPA 1600。有人想去滑黑道，有人刚学会刹车，有人踩单板，看见拖牵就紧张。
+一群水平悬殊的朋友第一次去 Les Arcs 的 UCPA 1600：有人能滑黑道，有人刚学会换刃，还有人踩单板见了拖牵就犯怵。
 
-然后大家打开雪道图：约 200 km 的雪道挤在一张纸上。每个人都在找同样的几个答案：哪些我能滑？中午在哪见？要是滑到了山那边，几点之前必须往回走？
+传统的平面雪道图把将近 200 km 雪道压成一团，而且正北朝上把山翻了个底朝天——站在 Arc 1600 仰望，**UCPA 1600 → 前山山脊 → Arc 1950 / 2000 后山雪碗 → Aiguille Rouge (3 226 m)** 恰好几乎落在一条 **143° 东南直线**上。
 
-最后一个问题最要紧。1600 和 1800 在山的这一面，1950 和 2000 在山脊另一面。翻过去很容易，回来要靠缆车，而缆车会关。
+ArcCompass 把镜头顺着这条 143° 轴线锁定四个平移机位（`前山 · 后山 · 1800 · Peisey`）：**左右永不颠倒、上方永远是上山**；借鉴 Pierre Novat 的松林白道走廊与 Eduard Imhof 的日光暖雪 / 蓝影空气透视，把多余的卡片、按钮与标签栏全部拿掉，让手机屏幕上 95% 的面积还给真实雪山。
 
-所以 ArcCompass 不排名，也不记速度。它想做的只有一件事：让厉害的人放心去滑，让害怕的人放心停下，晚饭前大家都回到 1600。
+## 它怎么替你守住安全底线
 
-## 它怎么替你留余地
+- **难度上限与拓扑防呆（零硬编码）**：选了蓝道，路线与画面只点亮合规雪道；通过重力惯性闭包与同名簇占比规则自动封堵滑下去回不来的陷阱雪道（如 `Bois de Saule` 与避拖牵时的 `Tommelet`），且上站无已核实蓝道归途的高山缆车（如 `Aiguille Rouge`、`Grand Col`）自动退为淡痕。
+- **默认避开拖牵**：对所有人默认开启，可在顶栏展开后按需切换；黑道上限默认不含未压雪 Natur'。
+- **不赶末班，不进天黑**：按保守滑速 + 排队 + 20 分钟余量倒推最晚动身时间；未核实关闭时间的缆车保守按 16:00 计，16:20 后全山待机自动静音、拒绝滑行路线并直出雪道救援与 `112` 电话。
+- **班车不乱画线，备选绝不冒充主路**：免费班车（Navette）绝不跨山脊画假直线，止于车站并以文字说明步行爬升；引擎不承诺路线时，画面严格绘制 0 条活跃路线。
+- **断网、崩溃、无 WebGL 皆可用**：离线预缓存全部 3D 地形贴图、4 张 16:10 裸山体 WebP 静帧（WebGL 丢失时自动无缝降级）、`B612` 字体与独立 `sos.html`。
 
-- **难度上限是硬的。** 选了蓝道，路线里就不会有红道、未压雪道或等级不明的雪道。没有合规的路，它会直说，不会悄悄放宽。
-- **你的路线默认避开拖牵。** 单板、双板都一样，要坐得自己打开。汇合时每组单独设置，预设的黑道组可以坐。选单板时，平路还会多算时间。
-- **不赶末班缆车。** 截止时间按慢速计算，并留出排队和 20 分钟余量。关闭时间没有核实的缆车，最晚按 16:00 算。
-- **不往天黑里带人。** 全季按最早的日落（约 16:50）计算，要求 16:20 前离开雪面。来不及就改成免费班车，或者直接让你去看求助页。
-- **看到关了，就标一下。** 点一次，整条雪道或整部缆车都会避开，路线重新计算。标记只存在你的手机里，第二天自动清空。
-- **不把猜测当事实。** 定位附近有好几条雪道时，它会让你自己选。
-
-## 数字
+## 工程指标
 
 | | |
 |---|---|
-| 路网 | 772 个节点，1 468 条有向边，9 个枢纽 |
-| 雪道 | 来自 OpenStreetMap，共约 198 km |
-| 高程 | 源瓦片约 27 m；路网计算用的是抽稀后约 63 m 的网格 |
-| 测试 | 184 个 Vitest 用例，包括四个难度上限下所有枢纽和缆车站的两两组合，以及从午间到夜里 11 个时刻的回程 |
-| 离线 | 预缓存 14 个文件；首次联网打开、缓存完成后即可离线使用 |
-| 外部请求 | 没有地图瓦片、外部字体、统计或后端 |
+| 真实三维地形 | 核心 20.4 × 20.4 km（z=12 约 27 m 源瓦片，18 座测绘峰顶 C² 恢复 + 768² 离线法线 + 16 向 Sky AO + OSM 实景松林白道走廊）+ 外环 81.4 × 81.5 km 萨瓦群峰（z=10），全套地形贴图合计 **637 KB** |
+| 实时渲染性能 | 自定义单遍线性 Imhof GLSL 着色器 + 双子遍圆头胶囊雪道，静置 **7 Draw Calls**、异地分道汇合 **293,593 三角形（≤ 30 万）**，镜头落定 200 ms 后归 **0 fps** |
+| 首屏与分包 | `three` 100% 懒加载隔离（`AlpineStage` 149 KB gzip）；主入口 `main` 仅 44 KB gzip；独立 `sos` 脚本仅 1.5 KB gzip；4 张 16:10 裸山体 WebP 静帧共 193 KB |
+| 路网与测试 | 772 节点、1 468 条有向边、约 198 km 雪道；**337 个 Vitest 自动化测试**（含四档全站对扫描、11 时刻回程、拓扑防呆、3D 视口投影与零 AI 味设计令牌守门员）+ **19 张 GPU WebGL / 色盲 / 离线 SOS 端到端实证** |
+| 外部请求 | **0** — 无地图瓦片请求、无外链字体、无统计埋点、无后端 |
 
-63 m 的网格看不见窄陡坎、路堤和挡墙。路网里还有 335 条按距离自动推导的短连接，意思是「几何上很近」，**不是「有人走过」**。每一条都列在[图数据审计报告](docs/graph-audit-report.md)里。
-
-## 数据怎么变成路线
+## 数据与渲染管线
 
 ```mermaid
 flowchart LR
-  OSM["OpenStreetMap<br/>Overpass 快照"] --> G
-  DEM["Terrarium DEM<br/>zoom 12，9 张瓦片"] --> T["build:topo<br/>Python 标准库"]
-  T --> GRID["dem-grid.json"] --> G["build:graph<br/>TypeScript"]
-  T --> MAP["等高线底图 PNG"]
-  CUR["curated-overrides.json<br/>关闭时间、换乘、险情"] --> G
-  G --> GRAPH["路由图 JSON"] --> R["离线路由引擎<br/>纯函数"]
-  G --> SHOW["展示包 JSON"]
-  G --> AUDIT["审计报告"]
-  R --> APP["React PWA"]
-  SHOW --> APP
-  MAP --> APP
+  OSM["OpenStreetMap<br/>雪道 / 缆车 / 松林 / 居住区"] --> G["build:graph<br/>TypeScript"]
+  OSM --> B["bake-terrain-v2.py<br/>Python 标准库离线烘焙"]
+  DEM12["Terrarium DEM<br/>z=12 核心 27m + z=10 外环 81km"] --> B
+  CUR["curated-overrides.json<br/>核实关闭时间 / 换乘 / 班车"] --> G
+  G --> GRAPH["les-arcs-graph.json<br/>纯函数离线路由与安全分类"]
+  B --> MAPS["public/terrain-v2/*<br/>637 KB 高度 / 法线 / 阴影 / 松林"]
+  GRAPH --> UI["React 19 零方框空间界面"]
+  MAPS --> WEBGL["Three.js 懒加载 3D 引擎<br/>Imhof GLSL + 圆头胶囊线网"]
+  UI --> WEBGL
+  G --> SOS["构建期静态注入<br/>零 JS 独立 sos.html"]
 ```
 
-生成好的路由图、展示包和底图都在仓库里，**开发、测试和构建不需要原始数据**。
-
-原始缓存 `data/raw-cache/` 没有提交。`build:topo` 需要其中的 9 张瓦片，`build:graph` 需要 OSM 快照和高程网格。目前还没有自动抓取脚本，所以刚克隆的仓库不能直接重建路网，做法见 [CONTRIBUTING.md](CONTRIBUTING.md#重建路网)。
+烘焙好的 `public/terrain-v2/*`、静帧 `public/stills-v2/*` 与路由图 `src/data/*.json` 均已提交入库，**本地开发、测试和构建无需原始缓存**。
 
 ## 本地开发
 
-需要 Node 22 和 pnpm 10。
+需要 Node 22 与 pnpm 10。
 
 ```bash
 pnpm install
 pnpm dev        # 本地开发
-pnpm test       # 全部测试
-pnpm build      # 类型检查 + 生产构建
+pnpm test       # 全部 337 项测试
+pnpm build      # 类型检查 + 生产构建 + PWA 离线预缓存
 ```
 
-| 其他命令 | 做什么 | 额外需要 |
+| 其他命令 / 脚本 | 做什么 | 额外需要 |
 |---|---|---|
-| `pnpm preview` | 预览生产构建 | 先运行 `pnpm build` |
-| `pnpm typecheck` | 只做类型检查 | |
-| `pnpm test:watch` | 改动时自动重跑测试 | |
-| `pnpm build:graph` | 重建路由图、展示包和审计报告 | `data/raw-cache/` |
-| `pnpm build:topo` | 重建高程网格和等高线底图 | Python 3，`data/raw-cache/terrarium/` |
-| `pnpm build:icons` | 重新生成主屏图标 | Python 3，Playwright 和 Chromium |
+| `pnpm preview --port 4199` | 预览生产构建 | 先运行 `pnpm build` |
+| `pnpm typecheck` | TypeScript 严格类型检查 | |
+| `python3 scripts/bake-terrain-v2.py` | 重烘双环 3D 地形贴图与 `terrain-meta.json` | `data/raw-cache/` |
+| `python3 scripts/capture-stills-v2.py` | 用真实 WebGL 截取 4 张 16:10 裸山体 WebP 静帧 | Python 3 + Playwright Chromium |
+| `python3 scripts/capture-v2-portfolio.py` | 跑全量 19 图 WebGL + 色盲 + 离线 SOS 端到端实证 | 先运行 `pnpm build` |
 
-技术栈：React 19、TypeScript、Vite 6、Tailwind CSS 4、vite-plugin-pwa。
+技术栈：Three.js 0.188（自定义 GLSL3 着色器）、React 19、TypeScript、Vite 6、Tailwind CSS 4、vite-plugin-pwa、Vitest。
 
 ## 上山前请读
 
-**这是非官方作品，与 UCPA、Les Arcs 和雪场运营方没有隶属关系。它是计划时的参考，不是导航仪，也不是安全设备。**
+**这是非官方开源作品，与 UCPA、Les Arcs 及雪场运营方无任何隶属关系。它仅作行程规划参考，不是专业导航仪，也不是安全救生设备。**
 
-- 它不知道今天的天气、雪崩风险，也不知道哪条雪道、哪部缆车开着。**一切以现场指示牌、工作人员和 pisteurs 为准。**
-- 路网只对照过 OSM 几何和高程数据，**没有人到现场逐条核对**。
-- 只有 6 部缆车的关闭时间参考了 lesarcs.com 的冬季常规时间，其余是保守估计。班车时间也要看站牌。
-- 它不做雪道外（hors-piste）导航，也不判断雪崩风险。**如果你选了黑道，又打开「含未压雪 Natur'」**，路线可能经过 OSM 标为 freeride 或 backcountry 的雪道，去之前先问 pisteurs。
-- **它不会替你报警。** 雪道救援 [+33 4 79 07 85 66](tel:+33479078566)，欧洲紧急电话 [112](tel:112)。
+- 它不知道今天的天气、雪崩等级，也不知道当天哪条雪道或缆车开放。**一切以现场指示牌、工作人员和 pisteurs 为准。**
+- 路网由 OpenStreetMap 几何与公开高程数据构建，**尚未在现场逐段实地勘测**。
+- 仅部分核心缆车的冬季常规关闭时间核自 lesarcs.com，其余均为保守估值；免费班车时刻请以站牌为准。
+- 不做道外（hors-piste）导航，不评估雪崩风险；若在黑道上限下主动开启「不压雪道」，出行前务必向 pisteurs 核实雪况。
+- **它完全离线运行，不会自动替你报警。** Les Arcs 雪道救援 [+33 4 79 07 85 66](tel:+33479078566)，欧洲紧急电话 [112](tel:112)。
 
-## 数据与许可
+## 数据、字体与许可
 
 - **代码**：[MIT](LICENSE)。
-- **雪道、缆车和由此生成的路网**：© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)，按 [ODbL](https://opendatacommons.org/licenses/odbl/) 提供，不在 MIT 范围内。
-- **高程**：AWS Open Data 上的 Terrain Tiles（Terrarium 格式），各来源见 [Tilezen Joerd 署名说明](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)。
-- **缆车冬季关闭时间**：参考 [lesarcs.com](https://www.lesarcs.com/)，人工转录。
+- **雪道、缆车、松林与路网数据**：© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)，按 [ODbL](https://opendatacommons.org/licenses/odbl/) 许可。
+- **高程数据**：AWS Open Data Terrain Tiles（Terrarium 格式），来源见 [Tilezen Joerd 署名说明](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)。
+- **数字与法文字体**：[B612](https://github.com/polarsys/b612)（原空客驾驶舱仪表字体），按 [SIL Open Font License 1.1](public/fonts/OFL-B612.txt) 随包分发。
 
-## 这些决定从哪来
+## 设计理论、研究与全阶段双模型评审档案
 
 | 文档 | 内容 |
 |---|---|
-| [用户研究](docs/01-user-research.md) | 四种滑雪者、五个关键时刻。属于案头研究，没有做过真实访谈，文中写明了 |
-| [竞品分析](docs/02-competitive-analysis.md) | 现有工具做了什么，缺了什么 |
-| [产品需求与信息架构](docs/03-prd-and-ia.md) | 范围、流程，以及哪些事不做 |
-| [设计系统](docs/04-design-system.md) | 颜色、字号、对比度和文案规则 |
-| [图数据审计报告](docs/graph-audit-report.md) | 每条推导连接、剔除项和坐标更正 |
-| [评审记录](docs/reviews/) | 全部六个阶段的双模型评审和综合裁决 |
+| [设计理论与竞品研究](docs/v2/01-design-theory-and-benchmarks.md) | Imhof、Novat、Tufte、Rams、FATMAP / PeakVisor 深度研究与 12 条视觉铁律 |
+| [空间认知与用户调研](docs/v2/02-spatial-cognition-and-user-research.md) | 143° 山体共线主轴发现、四个雪场真实时刻与极简减法 |
+| [美术指导与极简界面规格](docs/v2/03-art-direction-and-ui-minimalism.md) | Novat × Imhof 日光颜料表、B612 字阶、零方框第 0 秒与路牌语法 |
+| [三维地形、着色器与相机规格](docs/v2/04-3d-terrain-and-shader-spec.md) | 双环 81 km 网格、离线烘焙、线性 GLSL、143° 机位轨道与 8 条安全不变量 |
+| [微交互与实山边界规格](docs/v2/06-micro-interaction-and-edge-cases.md) | 七态状态机、手套触控安全区与 10 大实山边界场景 |
+| [全阶段双模型评审记录](docs/v2/reviews/) | Gate V2-1 至 Gate V2-6 每阶段独立双审与综合裁决 |
 
 ## 一起改进
 
-最缺的是滑过 Les Arcs 的人。一个核实过的关闭时间，或者一句「这里其实走不通」，都很有用。请看 [CONTRIBUTING.md](CONTRIBUTING.md)。
+最宝贵的贡献来自雪场现场：亲眼核实的缆车末班时间、容易滑错的岔口、或实机体验反馈。详情见 [CONTRIBUTING.md](CONTRIBUTING.md)。

@@ -13,7 +13,7 @@
 - 你看到了什么，最好附一张站牌照片（请避开人脸）
 - 是**常规时间**，还是当天因为风、雪况或故障临时改的
 
-临时关闭不用提交。在应用里点「我看到它关了」就行，第二天会自动清空。
+临时关闭不用提交。在应用里点「这里关了」就行，第二天会自动清空。
 
 ## 更新缆车关闭时间
 
@@ -43,18 +43,16 @@
 
 同一个文件里还有换乘（`transfers`）、险情（`hazards`）和班车（`navette`）。换乘请在 `why` 里写依据，险情写在 `evidence` 里。
 
-## 重建路网
+## 重建路网与 3D 地形贴图
 
-`pnpm build:graph` 需要 `data/raw-cache/`，而这个目录不在仓库里。如果你没有，**只提交 `curated-overrides.json` 和测试的改动，并在 PR 里写明「路网待重建」**，由维护者用同一份快照重建。重建之前，相关测试可能会失败，这是正常的。
+`pnpm build:graph` 与 `python3 scripts/bake-terrain-v2.py` 需要本地原始缓存 `data/raw-cache/`（不提交进仓库）。如果你没有原始缓存，**只提交 `curated-overrides.json` 和测试的改动，并在 PR 里写明「路网待重建」**，由维护者用同一份快照重建。
 
-请不要自己重新抓取 OSM 再提交：新快照会改变节点，人工换乘引用的节点可能失效。更新快照请单独开 issue。
+重建双环 3D 地形贴图需要：
+- 核心 z=12 瓦片：`data/raw-cache/terrarium/12_{2124..2126}_{1463..1465}.png`
+- 外环 z=10 瓦片：`data/raw-cache/terrarium-z10/10_{530..532}_{365..367}.png`
+- OSM 松林与居住区快照：`data/raw-cache/les-arcs-forests.json`
 
-只想重建底图和高程网格的话，把下面 9 张瓦片存成 `data/raw-cache/terrarium/12_{x}_{y}.png`，再运行 `pnpm build:topo`：
-
-```text
-https://s3.amazonaws.com/elevation-tiles-prod/terrarium/12/{x}/{y}.png
-x = 2124, 2125, 2126    y = 1463, 1464, 1465
-```
+运行 `python3 scripts/bake-terrain-v2.py` 会重新生成 `public/terrain-v2/*` 并严格断言总量 `≤ 650,000` 字节；若相机或着色参数有变，需接着运行 `python3 scripts/capture-stills-v2.py` 更新 `public/stills-v2/*.webp`。
 
 ## 改代码
 
@@ -67,17 +65,19 @@ pnpm test
 pnpm build
 ```
 
-`pnpm test` 会跑全部 184 个用例，其中两类值得先了解：
+`pnpm test` 会跑全部 **337 个用例**，其中四类守门员值得先了解：
 
-- **全量扫描**（`tests/sweep-*.test.ts`）：在每个难度上限下检查所有枢纽和缆车站的两两组合，并在 11 个时刻检查蓝道和红道上限的回程。失败信息会写出具体的起点和终点。
-- **设计 token 守卫**（`tests/design-tokens.test.ts`）：拦下 Tailwind 默认颜色、默认字号、`backdrop-blur` 和 `lucide-react`。能用的 token 见[设计系统速查卡](docs/04-design-system.md)。
+- **全量安全扫描**（`tests/sweep-*.test.ts`）：在四个难度上限下检查所有枢纽和缆车站的两两组合，并在 11 个时刻检查回程。
+- **拓扑防呆与路牌守卫**（`tests/v2-classify-and-signpost.test.ts`）：验证重力闭包、同名簇传染、未核实下行拒绝与零硬编码雪道名。
+- **3D 引擎与取景不变量**（`tests/v2-world.test.ts`）：验证 16 位 PNG 解码、18 峰顶恢复、143° 锁定、≤ 30 万三角形预算与抬升后主体立于雾上。
+- **零 AI 味设计令牌与隔离守卫**（`tests/design-tokens.test.ts`、`tests/v2-ui-safety.test.ts`）：拦下 Tailwind 默认色/字阶、`backdrop-blur`、`lucide-react`、管家式禁用文案、以及在主包或 `sos.html` 中意外引入 `three`。规则见[美术指导与极简界面规格](docs/v2/03-art-direction-and-ui-minimalism.md)。
 
 几条不能破的规则：
 
 - **宁可说没有路，也不放宽难度。** 不要为了让测试通过而削弱断言。
 - **不知道就写不知道。** 未核实的数据不能显示成已核实。
-- **不加外部请求。** 没有瓦片、网络字体或统计脚本，离线时也要能用。
-- 界面文案说人话：先说动作，再说原因。
+- **不加外部请求。** 没有外部瓦片、网络字体或统计脚本，离线与禁用 JS 时 `sos.html` 也必须可用。
+- **界面文案遵循路牌语法**：名词、数字、动词；禁用感叹号、emoji 与管家腔。
 
 ## 提交 PR
 
@@ -85,7 +85,7 @@ pnpm build
 
 - 改了什么，为什么改
 - 山上的信息：**哪天、在哪看到的**，还是来自哪个网页
-- 界面改动：附一张 390 px 宽的截图
+- 界面改动：运行 `python3 scripts/capture-v2-portfolio.py` 并附 390 px 截图
 - 没有验证过的部分
 
 代码按 [MIT](LICENSE) 提交，由 OSM 生成的数据仍按 ODbL 提供。
