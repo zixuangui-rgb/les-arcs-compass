@@ -466,6 +466,19 @@ describe('shared meetup link', () => {
     expect(decodeMeetupPlan(hash.replace('m=1.', 'm=9.'))).toEqual({ ok: false, error: 'version' });
     for (const bad of ['', '#', '#m=', '#m=1.2.3', `#m=${'x'.repeat(500)}`, '#m=<script>']) expect(decodeMeetupPlan(bad).ok).toBe(false);
   });
+
+  it('survives what chat apps glue to the end of a link', () => {
+    const { hash, code } = encodeMeetupPlan(plan);
+    const junk = ['&from=wechat', '?from=singlemessage&isappinstalled=0', ' 快来', '\n12:30 见', '。', '，快来abc', '）', '"', '>', '.', '...', '-', '%E3%80%82%E5%BF%AB', '#wechat_redirect', `&x=${'y'.repeat(500)}`];
+    for (const tail of junk) expect(decodeMeetupPlan(hash + tail, graph), tail).toEqual({ ok: true, plan, code, stale: false });
+    expect(decodeMeetupPlan(`${hash.replace('20261228', '20261229')}&from=wechat`)).toEqual({ ok: false, error: 'checksum' });
+    expect(decodeMeetupPlan(`${hash.slice(0, 12)}&${hash.slice(12)}`).ok).toBe(false);
+  });
+
+  it('returns the code in capitals, however it was typed', () => {
+    const { hash, code } = encodeMeetupPlan(plan);
+    expect(decodeMeetupPlan(hash.slice(0, -4) + code.toLowerCase())).toMatchObject({ ok: true, code });
+  });
 });
 
 /* ------------------- Gate 2 regressions, one block per finding ------------------- */

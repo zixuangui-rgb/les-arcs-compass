@@ -5,29 +5,46 @@
  */
 import { useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import type { GpsCandidate, GpsMatchResult } from '@/engine/types';
+import { AMBIGUITY_M } from '@/engine/router';
+import type { GpsCandidate, GpsMatchResult, PisteGrade } from '@/engine/types';
+import type { GpsFix, GpsStatus } from '@/hooks/useResortState';
 import { CloseIcon, LocateIcon, PISTE_LABEL } from '@/components/icons/AlpineIcons';
+
+/* ------------------------------------------------------------------ */
+/* Phone numbers                                                       */
+/* ------------------------------------------------------------------ */
+
+/** Dialled as printed, minus the (0) that is only for calls inside France. */
+export const telHref = (phone: string): string => `tel:${phone.replace('(0)', '').replace(/[^\d+]/g, '')}`;
+
+/** "+33 (0)4 79 ..." -> "04 79 ...", the way a French phone dials it. Never breaks across lines. */
+export const nationalPhone = (phone: string): string => phone.replace(/^\+33\s*\(0\)\s*/, '0').replace(/\s/g, '\u00a0');
 
 /* ------------------------------------------------------------------ */
 /* Location wording                                                    */
 /* ------------------------------------------------------------------ */
 
-export interface GpsPosition {
-  lat: number;
-  lon: number;
-  accuracyM: number;
-}
+type GpsPoint = Pick<GpsFix, 'lat' | 'lon' | 'accuracyM'>;
 
-/** Same gate as findNearestLocation: beyond this, no single run is named as fact. */
-const AMBIGUITY_M = 30;
-
-export function formatCoordinates({ lat, lon }: GpsPosition): string {
+export function formatCoordinates({ lat, lon }: GpsPoint): string {
   const ns = lat >= 0 ? 'N' : 'S';
   const ew = lon >= 0 ? 'E' : 'W';
   return `${Math.abs(lat).toFixed(5)}° ${ns}, ${Math.abs(lon).toFixed(5)}° ${ew}`;
 }
 
-const hasAccuracy = ({ accuracyM }: GpsPosition) => Number.isFinite(accuracyM) && accuracyM >= 0;
+const hasAccuracy = ({ accuracyM }: GpsPoint) => Number.isFinite(accuracyM) && accuracyM >= 0;
+
+/** Someone hurt does not move, so old coordinates still help. Their age is always next to them. */
+export function fixAge({ acquiredAtMs, acquiredClock }: GpsFix, now: number): { zh: string; fr: string } {
+  const minutes = Math.max(0, Math.floor((now - acquiredAtMs) / 60_000));
+  const [hours, rest] = [Math.floor(minutes / 60), minutes % 60];
+  const zh = minutes < 1 ? '刚刚' : hours === 0 ? `${minutes} 分钟前` : `${hours} 小时${rest > 0 ? ` ${rest} 分钟` : ''}前`;
+  const ago = hours === 0 ? `${minutes}\u00a0min` : `${hours}\u00a0h\u00a0${String(rest).padStart(2, '0')}`;
+  return {
+    zh: `${acquiredClock} 取得 · ${zh}`,
+    fr: `relevé à ${acquiredClock}${minutes < 1 ? '' : `, il y a ${ago}`}`,
+  };
+}
 
 function placeZh({ kind, name, grade, onCable }: GpsCandidate): string {
   if (kind === 'hub') return name ?? '无名地点';
@@ -40,8 +57,18 @@ function placeZh({ kind, name, grade, onCable }: GpsCandidate): string {
   return name ? `${name}（${level}）` : `一条无名${level}`;
 }
 
+/** The colour on the sign (AFNOR). Pisteurs find a run by name, colour and marker number. */
+const GRADE_FR: Record<PisteGrade, string> = {
+  green: ' (verte)',
+  blue: ' (bleue)',
+  red: ' (rouge)',
+  black: ' (noire)',
+  natur: " (Natur', non damée)",
+  unknown: '',
+};
+
 /** Station names carry Chinese suffixes; a pisteur needs them in French. */
-function placeFr({ kind, name, onCable }: GpsCandidate): string {
+function placeFr({ kind, name, grade, onCable }: GpsCandidate): string {
   const french = (name ?? '')
     .replace(/\s*上站/g, " (gare d'arrivée)")
     .replace(/\s*下站/g, ' (gare de départ)')
@@ -49,7 +76,7 @@ function placeFr({ kind, name, onCable }: GpsCandidate): string {
     .replace(/\s*\/\s*$/, '')
     .replace(/\s{2,}/g, ' ')
     .trim();
-  if (kind === 'piste') return french ? `piste ${french}` : 'une piste sans nom';
+  if (kind === 'piste') return `${french ? `piste ${french}` : 'une piste sans nom'}${GRADE_FR[grade ?? 'unknown']}`;
   if (kind === 'lift') {
     const lift = french ? `remontée ${french}` : 'une remontée';
     return onCable ? `sur la ligne : ${lift}` : lift;
@@ -66,7 +93,7 @@ export interface NearbyNote {
 
 export function describeNearby(
   match: GpsMatchResult | null | undefined,
-  position: GpsPosition | null | undefined,
+  position: GpsPoint | null | undefined,
 ): NearbyNote | null {
   if (!match || !position || match.candidates.length === 0) return null;
   const certain =
@@ -81,12 +108,48 @@ export function describeNearby(
     : { certain, zh: `可能在 ${zh}，不能确定`, fr: `Peut-être : ${fr} (à vérifier sur place)` };
 }
 
-export const accuracyLabel = (position: GpsPosition, unknown: string): string =>
+export const accuracyLabel = (position: GpsPoint, unknown: string): string =>
   hasAccuracy(position) ? `± ${Math.max(1, Math.round(position.accuracyM))} m` : unknown;
+
+/** Only the fact. What the app says after it is about picking places on the map, no use to someone hurt. */
+export const gpsFailure = (message: string): string => `${message.split('。')[0]}。`;
 
 /* ------------------------------------------------------------------ */
 /* Overlay                                                             */
 /* ------------------------------------------------------------------ */
+
+/** Phones dim after 30 seconds, just when a stranger is reading out a number. Not every browser can stop that. */
+function useScreenAwake(): void {
+  useEffect(() => {
+    let open = true;
+    let lock: WakeLockSentinel | null = null;
+    const letGo = (held: WakeLockSentinel | null) => {
+      held?.release().catch(() => {});
+    };
+    // The browser drops the lock whenever the page is hidden, so ask again on return.
+    const hold = async () => {
+      if (document.visibilityState !== 'visible') return;
+      try {
+        const held = (await navigator.wakeLock?.request('screen')) ?? null;
+        if (!open) {
+          letGo(held);
+          return;
+        }
+        letGo(lock);
+        lock = held;
+      } catch {
+        // Low battery or not allowed. The card works without it.
+      }
+    };
+    void hold();
+    document.addEventListener('visibilitychange', hold);
+    return () => {
+      open = false;
+      document.removeEventListener('visibilitychange', hold);
+      letGo(lock);
+    };
+  }, []);
+}
 
 export interface FrenchCard {
   /** Chinese name of the card, for the person holding the phone. */
@@ -99,25 +162,40 @@ export interface FrenchCard {
 
 export interface FrenchCardOverlayProps {
   card: FrenchCard;
-  gpsPosition?: GpsPosition | null;
-  gpsMatch?: GpsMatchResult | null;
+  /** The last position ever taken. Never expires here. */
+  lastFix: GpsFix | null;
+  lastMatch: GpsMatchResult | null;
+  gpsStatus: GpsStatus;
+  gpsError: string | null;
+  onRequestGps: () => void;
   onClose: () => void;
 }
 
-export function FrenchCardOverlay({ card, gpsPosition, gpsMatch, onClose }: FrenchCardOverlayProps) {
+export function FrenchCardOverlay({
+  card,
+  lastFix,
+  lastMatch,
+  gpsStatus,
+  gpsError,
+  onRequestGps,
+  onClose,
+}: FrenchCardOverlayProps) {
   const id = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
-  const position = card.withLocation ? gpsPosition : null;
-  const nearby = describeNearby(gpsMatch, position);
+  const position = card.withLocation ? lastFix : null;
+  const nearby = describeNearby(lastMatch, position);
+  const locating = gpsStatus === 'locating';
+  useScreenAwake();
 
   // Everything behind the card goes inert. Focus can only return once that is lifted.
   useEffect(() => {
     const opener = document.activeElement;
     const root = document.getElementById('root');
+    const wasInert = root?.inert ?? false;
     if (root) root.inert = true;
     dialogRef.current?.focus({ preventScroll: true });
     return () => {
-      if (root) root.inert = false;
+      if (root) root.inert = wasInert;
       if (opener instanceof HTMLElement) opener.focus({ preventScroll: true });
     };
   }, []);
@@ -171,12 +249,33 @@ export function FrenchCardOverlay({ card, gpsPosition, gpsMatch, onClose }: Fren
             <div lang="fr" className="mt-5 flex items-start gap-3 border-t border-line pt-4">
               <LocateIcon size={24} className="mt-0.5 flex-none" />
               <div className="min-w-0">
-                <p className="text-label">
-                  Position GPS ({accuracyLabel(position, 'précision inconnue')})
+                <p className="tnum text-label">
+                  Position GPS ({accuracyLabel(position, 'précision inconnue')}), {fixAge(position, Date.now()).fr}
                 </p>
                 <p className="tnum text-title font-semibold">{formatCoordinates(position)}</p>
                 {nearby && <p className="mt-1 text-body">{nearby.fr}</p>}
               </div>
+            </div>
+          )}
+
+          {card.withLocation && !lastFix && (
+            <div className="mt-5 border-t border-line pt-4">
+              <button
+                type="button"
+                onClick={onRequestGps}
+                disabled={locating}
+                aria-busy={locating}
+                className="press flex min-h-14 w-full items-center justify-center gap-2 rounded-paper border border-line-strong bg-surface px-4 text-body font-semibold active:bg-sunken"
+              >
+                <LocateIcon size={22} className="flex-none" />
+                {locating ? '正在获取坐标…' : '获取 GPS 坐标'}
+              </button>
+              <div role="status">
+                {gpsError && !locating && <p className="mt-2 text-label">{gpsFailure(gpsError)}</p>}
+              </div>
+              <p className="mt-2 text-body font-semibold">
+                请同时指认雪道边圆牌号码（<span lang="fr">balise n°</span>）
+              </p>
             </div>
           )}
         </div>

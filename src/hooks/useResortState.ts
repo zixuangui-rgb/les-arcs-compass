@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { parisToday } from '@/components/meetup/MeetupCardModal';
 import { CEILING_LABEL, DEFAULT_PROFILE, EQUIPMENT_LABEL } from '@/components/shell/ProfileSheet';
 import type { SkiProfile } from '@/components/shell/ProfileSheet';
+import { facilityOf } from '@/engine/closures';
 import { findNearestLocation, toClock } from '@/engine/router';
 import type { GpsMatchResult, ReturnPlan, SkiDisplay, SkiGraph } from '@/engine/types';
 
@@ -56,19 +57,75 @@ export interface ClosedToday {
   /** YYYY-MM-DD */
   date: string;
   ids: string[];
+  /** Edge id -> 'HH:mm' of the sighting. Marks made by an older version have none. */
+  markedAt: Record<string, string>;
 }
 
 const NOTHING_CLOSED: string[] = [];
+/** Yesterday's marks do not count. */
+const marksOf = (prev: ClosedToday, today: string): Pick<ClosedToday, 'ids' | 'markedAt'> =>
+  prev.date === today ? prev : { ids: [], markedAt: {} };
+const NEVER_MARKED: Record<string, string> = {};
 
 export function parseClosed(stored: unknown): ClosedToday {
-  if (!isRecord(stored) || typeof stored.date !== 'string' || !Array.isArray(stored.ids)) return { date: '', ids: [] };
-  return { date: stored.date, ids: stored.ids.filter((id): id is string => typeof id === 'string') };
+  if (!isRecord(stored) || typeof stored.date !== 'string' || !Array.isArray(stored.ids)) return { date: '', ids: [], markedAt: {} };
+  const ids = stored.ids.filter((id): id is string => typeof id === 'string');
+  const times = isRecord(stored.markedAt) ? stored.markedAt : {};
+  const markedAt = Object.fromEntries(
+    ids.flatMap((id) => {
+      const time = Object.hasOwn(times, id) ? times[id] : undefined;
+      return typeof time === 'string' ? [[id, time]] : [];
+    }),
+  );
+  return { date: stored.date, ids, markedAt };
 }
 
-export function toggleClosed(prev: ClosedToday, edgeId: string, today: string): ClosedToday {
-  const ids = prev.date === today ? prev.ids : [];
-  return { date: today, ids: ids.includes(edgeId) ? ids.filter((id) => id !== edgeId) : [...ids, edgeId] };
+const without = (markedAt: Record<string, string>, gone: (id: string) => boolean) =>
+  Object.fromEntries(Object.entries(markedAt).filter(([id]) => !gone(id)));
+
+/** Exactly one id. Prefer `toggleClosedGroup`, which knows about whole runs. */
+export function toggleClosed(prev: ClosedToday, edgeId: string, today: string, timeLabel: string): ClosedToday {
+  const { ids, markedAt } = marksOf(prev, today);
+  return ids.includes(edgeId)
+    ? { date: today, ids: ids.filter((id) => id !== edgeId), markedAt: without(markedAt, (id) => id === edgeId) }
+    : { date: today, ids: [...ids, edgeId], markedAt: { ...markedAt, [edgeId]: timeLabel } };
 }
+
+/**
+ * One tap on a whole run or lift. Reopens it when all of it is closed, otherwise closes what is missing, so
+ * a half-closed run never ends up with holes. One direction of a lift counts for both, as in the router.
+ */
+export function toggleClosedGroup(
+  prev: ClosedToday,
+  edgeIds: readonly string[],
+  today: string,
+  timeLabel: string,
+): ClosedToday {
+  const { ids, markedAt } = marksOf(prev, today);
+  if (edgeIds.length === 0) return prev;
+  const closed = new Set(ids.map(facilityOf));
+  if (edgeIds.every((id) => closed.has(facilityOf(id)))) {
+    const opening = new Set(edgeIds.map(facilityOf));
+    const opens = (id: string) => opening.has(facilityOf(id));
+    return { date: today, ids: ids.filter((id) => !opens(id)), markedAt: without(markedAt, opens) };
+  }
+  const added = [...new Set(edgeIds)].filter((id) => !ids.includes(id));
+  return {
+    date: today,
+    ids: [...ids, ...added],
+    markedAt: { ...markedAt, ...Object.fromEntries(added.map((id) => [id, timeLabel])) },
+  };
+}
+
+const PARIS_CLOCK = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/Paris',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+/** '14:32' on the mountain, whatever the phone's own time zone. */
+export const parisClock = (ms: number): string => PARIS_CLOCK.format(ms);
 
 /** `?now=15:15` opens the app at a demo time. Anything unclear means real time. */
 export function parseDemoTime(search: string): number | null {
@@ -86,27 +143,39 @@ export function useResortState() {
   useEffect(() => save(PROFILE_KEY, profile), [profile]);
   useEffect(() => save(CLOSED_KEY, closed), [closed]);
 
-  // Several ids can arrive in one tap, so each toggle builds on the one before.
-  const toggleClosedEdge = useCallback((edgeId: string) => {
+  /** A whole run or lift in one update. The label is the real time in Paris unless the caller knows better. */
+  const toggleClosedEdges = useCallback((edgeIds: string[], timeLabel = parisClock(Date.now())) => {
     const day = parisToday().date;
-    setClosed((prev) => toggleClosed(prev, edgeId, day));
+    setClosed((prev) => toggleClosedGroup(prev, edgeIds, day, timeLabel));
   }, []);
 
-  // The shell does this too, but not on the help tab, where it is told there is no demo time.
+  // Several ids can arrive in one tap, so each toggle builds on the one before.
+  const toggleClosedEdge = useCallback((edgeId: string) => {
+    const [day, time] = [parisToday().date, parisClock(Date.now())];
+    setClosed((prev) => toggleClosed(prev, edgeId, day, time));
+  }, []);
+
+  // A demo time forgotten yesterday must not become today's advice. Only here: the shell is told there is no
+  // demo time while the help tab is open.
+  const isDemo = simulatedMinutes !== null;
   useEffect(() => {
+    if (!isDemo) return;
     const onVisible = () => {
       if (document.visibilityState === 'visible') setSimulatedMinutes(null);
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
-  }, []);
+  }, [isDemo]);
 
+  const closedToday = closed.date === today;
   return {
     today,
     profile,
     setProfile,
-    closedEdgeIds: closed.date === today ? closed.ids : NOTHING_CLOSED,
+    closedEdgeIds: closedToday ? closed.ids : NOTHING_CLOSED,
+    closedAtByEdge: closedToday ? closed.markedAt : NEVER_MARKED,
     toggleClosedEdge,
+    toggleClosedEdges,
     simulatedMinutes,
     setSimulatedMinutes,
   };
@@ -120,29 +189,57 @@ export interface GpsFix {
   lat: number;
   lon: number;
   accuracyM: number;
-  /** Date.now() when it arrived. */
-  at: number;
+  /** When the phone was there, not when the answer arrived. */
+  acquiredAtMs: number;
+  /** The same moment as '14:32', Europe/Paris. */
+  acquiredClock: string;
 }
 
 export type GpsStatus = 'idle' | 'locating' | 'ready' | 'error';
 
-/** On skis an older fix is another place. The rescue card must not read it out as "here". */
+/** On skis an older fix is another place: too old to route from or to name a run by. */
 const FIX_MAX_AGE_MS = 5 * 60_000;
+
+const NO_FIX = '暂时没拿到定位。到开阔的地方再试，或在地图上点一个地方。';
 
 /** GeolocationPositionError.PERMISSION_DENIED */
 const DENIED = 1;
 
-/** Asks once per tap, never in the background. `now` only has to move every minute or so. */
+/** null when the phone reports no usable coordinates. A clock ahead of ours counts as now. */
+export function toFix({ coords, timestamp }: Pick<GeolocationPosition, 'timestamp'> & {
+  coords: Pick<GeolocationCoordinates, 'latitude' | 'longitude' | 'accuracy'>;
+}, now: number): GpsFix | null {
+  const { latitude: lat, longitude: lon, accuracy: accuracyM } = coords;
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  const acquiredAtMs = timestamp > 0 ? Math.min(timestamp, now) : now;
+  return { lat, lon, accuracyM, acquiredAtMs, acquiredClock: parisClock(acquiredAtMs) };
+}
+
+/** Answers can overtake each other. The latest place wins, not the latest answer. */
+export const newerFix = (prev: GpsFix | null, next: GpsFix): GpsFix =>
+  prev !== null && prev.acquiredAtMs > next.acquiredAtMs ? prev : next;
+
+export const isFresh = (fix: GpsFix, now: number): boolean => now - fix.acquiredAtMs < FIX_MAX_AGE_MS;
+
+/**
+ * Asks once per tap, never in the background. `now` only has to move every minute or so.
+ *
+ * `lastFix` never expires: someone hurt may read out old coordinates, with the time next to them.
+ * `position` and `match` are for the map and for routes, and vanish after five minutes.
+ */
 export function useGps(graph: SkiGraph, display: SkiDisplay, now: number) {
   const [status, setStatus] = useState<GpsStatus>('idle');
-  const [fix, setFix] = useState<GpsFix | null>(null);
+  const [lastFix, setLastFix] = useState<GpsFix | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const latestRequest = useRef(0);
+  /** The newest request that had been made when a fix last arrived. */
+  const answeredUpTo = useRef(0);
 
   const request = useCallback(() => {
     const id = ++latestRequest.current;
     const fail = (message: string) => {
-      if (id !== latestRequest.current) return;
+      // A later tap is still waiting, or an earlier one has answered in the meantime.
+      if (id !== latestRequest.current || id <= answeredUpTo.current) return;
       setFailure(message);
       setStatus('error');
     };
@@ -152,9 +249,15 @@ export function useGps(graph: SkiGraph, display: SkiDisplay, now: number) {
     }
     setStatus('locating');
     navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        if (id !== latestRequest.current) return;
-        setFix({ lat: coords.latitude, lon: coords.longitude, accuracyM: coords.accuracy, at: Date.now() });
+      (found) => {
+        const fix = toFix(found, Date.now());
+        if (!fix) {
+          fail(NO_FIX);
+          return;
+        }
+        // Any fix is welcome, also the one from the first of two hurried taps.
+        answeredUpTo.current = latestRequest.current;
+        setLastFix((prev) => newerFix(prev, fix));
         setFailure(null);
         setStatus('ready');
       },
@@ -162,19 +265,24 @@ export function useGps(graph: SkiGraph, display: SkiDisplay, now: number) {
         fail(
           error.code === DENIED
             ? '定位没有打开。看眼前的牌子，在地图上点一个地方也行。'
-            : '暂时没拿到定位。到开阔的地方再试，或在地图上点一个地方。',
+            : NO_FIX,
         ),
-      { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 },
+      { enableHighAccuracy: true, timeout: 12_000, maximumAge: 15_000 },
     );
   }, []);
 
-  const position = fix !== null && now - fix.at < FIX_MAX_AGE_MS ? fix : null;
+  const dismissError = useCallback(() => {
+    setFailure(null);
+    setStatus((prev) => (prev === 'error' ? 'idle' : prev));
+  }, []);
+
+  const position = lastFix !== null && isFresh(lastFix, now) ? lastFix : null;
   const match = useMemo<GpsMatchResult | null>(() => {
     if (position) return findNearestLocation(graph, display, position.lat, position.lon, position.accuracyM);
     return failure === null ? null : { status: 'off_map', candidates: [], message: failure };
   }, [graph, display, position, failure]);
 
-  return { status: status === 'ready' && !position ? 'idle' : status, position, match, request };
+  return { status: status === 'ready' && !position ? 'idle' : status, lastFix, position, match, request, dismissError };
 }
 
 /* ------------------------------------------------------------------ */

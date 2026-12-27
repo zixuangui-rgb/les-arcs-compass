@@ -4,18 +4,19 @@
  */
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { HOME_HUB, findNearestLocation } from '@/engine/router';
+import { clusterRuns, metresBetween } from '@/engine/closures';
+import { HOME_HUB } from '@/engine/router';
 import type {
   GpsCandidate,
   GpsMatchResult,
   HubPoint,
   LiftType,
   PisteGrade,
-  SkiDisplay,
   SkiEdge,
   SkiGraph,
   SkiNode,
 } from '@/engine/types';
+import type { GpsFix, GpsStatus } from '@/hooks/useResortState';
 import {
   CheckIcon,
   CloseIcon,
@@ -26,7 +27,6 @@ import {
   PISTE_LABEL,
   PisteBadge,
   UcpaChaletIcon,
-  WarningTriangleIcon,
 } from '@/components/icons/AlpineIcons';
 
 /** `id` is a hub id or a graph node id; the router accepts both. */
@@ -70,41 +70,6 @@ export function foldName(text: string): string {
     .replace(/æ/g, 'ae')
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
-}
-
-function metresBetween(a: SkiNode, b: SkiNode): number {
-  const perDegree = 111_195;
-  return Math.hypot((a.lat - b.lat) * perDegree, (a.lon - b.lon) * perDegree * Math.cos((a.lat * Math.PI) / 180));
-}
-
-/** OSM cuts one run into many pieces; pieces this close carry the same sign. */
-const SAME_RUN_M = 300;
-
-/**
- * Splits pieces that share a name and a grade into separate runs. Needed because names repeat:
- * there is a Belvédère above 1600 and another one above 1800.
- */
-export function clusterRuns(edges: readonly SkiEdge[], nodes: ReadonlyMap<string, SkiNode>): SkiEdge[][] {
-  const near = (a: SkiEdge, b: SkiEdge) =>
-    [a.from, a.to].some((p) =>
-      [b.from, b.to].some((q) => {
-        if (p === q) return true;
-        const [m, n] = [nodes.get(p), nodes.get(q)];
-        return m !== undefined && n !== undefined && metresBetween(m, n) <= SAME_RUN_M;
-      }),
-    );
-  const left = [...edges];
-  const runs: SkiEdge[][] = [];
-  while (left.length > 0) {
-    const run = [left.pop()!];
-    for (let i = 0; i < run.length; i++) {
-      for (let k = left.length - 1; k >= 0; k--) {
-        if (near(run[i]!, left[k]!)) run.push(...left.splice(k, 1));
-      }
-    }
-    runs.push(run);
-  }
-  return runs;
 }
 
 interface SignStop {
@@ -251,30 +216,30 @@ const hubEle = (h: HubPoint) => (h.id === 'aiguille-rouge-summit' ? '峰顶 3\u0
 /* Picker                                                              */
 /* ------------------------------------------------------------------ */
 
-type GpsState =
-  | { phase: 'idle' | 'locating' }
-  | { phase: 'failed'; message: string }
-  | { phase: 'done'; match: GpsMatchResult; accuracyM: number };
+/** The app has one position, from useGps(). A fix taken on the map is already here, and an old one is gone. */
+export interface GpsProps {
+  /** Fresh enough to start a route from, otherwise null. */
+  gpsPosition: GpsFix | null;
+  gpsMatch: GpsMatchResult | null;
+  gpsStatus: GpsStatus;
+  gpsError: string | null;
+  onRequestGps: () => void;
+}
 
-const GPS_ERROR: Record<number, string> = {
-  1: '没有定位权限。没关系，照着眼前的路牌输三个字母就行。',
-  2: '手机现在拿不到位置。照着眼前的路牌输三个字母吧。',
-  3: '等了 15 秒还没定到位。照着眼前的路牌输三个字母更快。',
-};
-
-export interface LocationPickerProps {
+export interface LocationPickerProps extends GpsProps {
   graph: SkiGraph;
-  display: SkiDisplay;
   /** Position fixes only make sense for the origin. */
   purpose: 'origin' | 'destination';
   /** Currently chosen place. */
   value: PlacePick | null;
   onPick: (place: PlacePick) => void;
   onClose: () => void;
+  /** A phone keyboard is about to cover the lower half: make the sheet tall. */
+  onSearchFocus?: () => void;
 }
 
 /** Replaces the panel content while open, so the sheet header and 回 UCPA stay reachable. */
-export function LocationPicker({ graph, display, purpose, value, onPick, onClose }: LocationPickerProps) {
+export function LocationPicker({ graph, purpose, value, onPick, onClose, onSearchFocus, ...gps }: LocationPickerProps) {
   const id = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const [text, setText] = useState('');
@@ -335,6 +300,7 @@ export function LocationPicker({ graph, display, purpose, value, onPick, onClose
           placeholder="com, val, cach"
           value={text}
           onChange={(event) => setText(event.target.value)}
+          onFocus={() => onSearchFocus?.()}
           aria-describedby={`${id}-search-hint`}
           className="h-14 w-full rounded-paper border border-line-strong bg-surface pl-3 pr-14 text-body font-semibold text-ink placeholder:font-normal placeholder:text-granite"
         />
@@ -354,7 +320,7 @@ export function LocationPicker({ graph, display, purpose, value, onPick, onClose
         <SignResults graph={graph} query={query} purpose={purpose} onPick={onPick} />
       ) : (
         <>
-          {purpose === 'origin' && <GpsSection graph={graph} display={display} onPick={onPick} />}
+          {purpose === 'origin' && <GpsSection graph={graph} onPick={onPick} {...gps} />}
 
           {home && (
             <div className="mt-5">
@@ -513,67 +479,43 @@ function SignKind({ sign }: { sign: SignEntry }): ReactNode {
 
 function GpsSection({
   graph,
-  display,
   onPick,
-}: {
+  gpsPosition,
+  gpsMatch,
+  gpsStatus,
+  gpsError,
+  onRequestGps,
+}: GpsProps & {
   graph: SkiGraph;
-  display: SkiDisplay;
   onPick: (place: PlacePick) => void;
 }) {
-  const [gps, setGps] = useState<GpsState>({ phase: 'idle' });
-  /** Late answers to an abandoned request must not land. */
-  const ticket = useRef(0);
-  useEffect(
-    () => () => {
-      ticket.current += 1;
-    },
-    [],
-  );
-
-  const locate = () => {
-    if (!('geolocation' in navigator)) {
-      setGps({ phase: 'failed', message: '这台手机不提供定位。照着眼前的路牌输三个字母吧。' });
-      return;
-    }
-    const mine = ++ticket.current;
-    setGps({ phase: 'locating' });
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        if (mine !== ticket.current) return;
-        setGps({
-          phase: 'done',
-          match: findNearestLocation(graph, display, coords.latitude, coords.longitude, coords.accuracy),
-          accuracyM: coords.accuracy,
-        });
-      },
-      (error) => {
-        if (mine !== ticket.current) return;
-        setGps({ phase: 'failed', message: GPS_ERROR[error.code] ?? GPS_ERROR[2]! });
-      },
-      { enableHighAccuracy: true, timeout: 15_000, maximumAge: 10_000 },
-    );
-  };
-
+  const locating = gpsStatus === 'locating';
   return (
     <section className="mt-4">
       <button
         type="button"
-        onClick={locate}
-        disabled={gps.phase === 'locating'}
+        onClick={onRequestGps}
+        disabled={locating}
+        aria-busy={locating}
         className="press flex min-h-14 w-full items-center gap-3 rounded-paper border border-line-strong bg-surface px-3 py-2 text-left active:bg-sunken"
       >
         <LocateIcon size={24} className="flex-none" />
         <span className="min-w-0 flex-1">
           <span className="block text-body font-semibold">
-            {gps.phase === 'locating' ? '正在定位' : gps.phase === 'idle' ? '用手机定位' : '再定位一次'}
+            {locating ? '正在定位' : gpsPosition || gpsError ? '再定位一次' : '用手机定位'}
           </span>
           <span className="block text-label text-granite">只在这部手机上用，不上传。</span>
         </span>
       </button>
 
       <div aria-live="polite">
-        {gps.phase === 'failed' && <p className="mt-2 text-label">{gps.message}</p>}
-        {gps.phase === 'done' && <GpsAnswer graph={graph} match={gps.match} accuracyM={gps.accuracyM} onPick={onPick} />}
+        {gpsError && !locating && (
+          <>
+            <p className="mt-2 text-label">{gpsError}</p>
+            <p className="text-label">照着眼前的路牌，在上面输三个字母更快。</p>
+          </>
+        )}
+        {gpsPosition && gpsMatch && <GpsAnswer graph={graph} match={gpsMatch} fix={gpsPosition} onPick={onPick} />}
       </div>
     </section>
   );
@@ -582,26 +524,21 @@ function GpsSection({
 function GpsAnswer({
   graph,
   match,
-  accuracyM,
+  fix,
   onPick,
 }: {
   graph: SkiGraph;
   match: GpsMatchResult;
-  accuracyM: number;
+  fix: GpsFix;
   onPick: (place: PlacePick) => void;
 }) {
   const ambiguous = match.status === 'ambiguous';
   return (
     <div className="mt-3">
-      {ambiguous && (
-        <p className="flex items-center gap-2 text-body font-semibold">
-          <WarningTriangleIcon size={20} className="flex-none" />
-          你更靠近哪一个？
-        </p>
-      )}
+      {ambiguous && <p className="text-body font-semibold">你更靠近哪一个？</p>}
       <p className={ambiguous ? 'mt-1 text-label' : 'text-body font-semibold'}>{match.message}</p>
       <p className="tnum mt-1 text-label text-granite">
-        手机给的误差约 {Math.round(accuracyM)} m。
+        {fix.acquiredClock} 定的位，手机给的误差约 {Math.round(fix.accuracyM)} m。
         {match.candidates.length > 0 && (ambiguous ? '以眼前牌子上的名字为准。' : '和眼前的牌子对得上，就点它。')}
       </p>
       {match.candidates.length > 0 && (

@@ -3,15 +3,24 @@ import type { ReactNode } from 'react';
 import { CloseIcon, LocateIcon, PeakMarkIcon, PISTE_LABEL, WarningTriangleIcon } from '@/components/icons/AlpineIcons';
 import { HelpPanel } from '@/components/help/HelpPanel';
 import { AlpineMap } from '@/components/map/AlpineMap';
-import type { MapLayerMode } from '@/components/map/AlpineMap';
-import { facilityOf } from '@/components/map/FeatureDrawerCard';
+import type { AlpineMapProps, MapLayerMode } from '@/components/map/AlpineMap';
 import { MeetupPanel } from '@/components/meetup/MeetupPanel';
-import type { PlacePick } from '@/components/route/LocationPicker';
-import { DEFAULT_ROUTE_REQUEST, departureFor, RoutePanel, routeOptionsOf } from '@/components/route/RoutePanel';
+import type { GpsProps, PlacePick } from '@/components/route/LocationPicker';
+import { StepThroughButton } from '@/components/route/RouteBriefView';
+import {
+  DEFAULT_ROUTE_REQUEST,
+  departureAt,
+  heldDeparture,
+  hintForDestination,
+  hintForPlace,
+  RoutePanel,
+  routeOptionsOf,
+} from '@/components/route/RoutePanel';
 import type { RouteMode, RouteRequest } from '@/components/route/RoutePanel';
 import { MobileShell, useMountainClock } from '@/components/shell/MobileShell';
 import type { SheetSize, ShellTab } from '@/components/shell/MobileShell';
-import { computeReturnToUCPA, decodeMeetupPlan, findRoute, HOME_HUB } from '@/engine/router';
+import { facilityOf } from '@/engine/closures';
+import { computeReturnToUCPA, decodeMeetupPlan, findNearestLocation, findRoute, HOME_HUB } from '@/engine/router';
 import type { GpsCandidate, GpsMatchResult, MeetupPlan, RouteResult, SkiDisplay, SkiGraph } from '@/engine/types';
 import { returnAdvice, useGps, useResortState } from '@/hooks/useResortState';
 
@@ -80,28 +89,86 @@ const subscribeToHash = (onChange: () => void) => {
 };
 const readHash = () => window.location.hash;
 
+/** Read and dealt with. replaceState is silent, so tell useSyncExternalStore ourselves. */
+function clearHash() {
+  window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+  window.dispatchEvent(new Event('hashchange'));
+}
+
+/** Degrees to map pixels, Web Mercator like the map itself. */
+function onMap({ bounds, width, height }: SkiDisplay, { lat, lon }: { lat: number; lon: number }): { x: number; y: number } {
+  const radius = 6_378_137;
+  const mercX = (radius * lon * Math.PI) / 180;
+  const mercY = radius * Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
+  return {
+    x: ((mercX - bounds.minMercX) / (bounds.maxMercX - bounds.minMercX)) * width,
+    y: ((bounds.maxMercY - mercY) / (bounds.maxMercY - bounds.minMercY)) * height,
+  };
+}
+
 function Compass({ graph, display }: ResortData) {
-  const { today, profile, setProfile, closedEdgeIds, toggleClosedEdge, simulatedMinutes, setSimulatedMinutes } =
-    useResortState();
+  const {
+    today,
+    profile,
+    setProfile,
+    closedEdgeIds,
+    closedAtByEdge,
+    toggleClosedEdge,
+    toggleClosedEdges,
+    simulatedMinutes,
+    setSimulatedMinutes,
+  } = useResortState();
 
   const [activeTab, setActiveTab] = useState<ShellTab | null>(null);
   const [sheetSize, setSheetSize] = useState<SheetSize>('half');
   const [layerMode, setLayerMode] = useState<MapLayerMode>('safe');
   /** Whose lines are on the map. They stay there after the sheet closes. */
   const [mapSource, setMapSource] = useState<'route' | 'meetup' | null>(null);
+  /** Every tab opened or closed puts the map's own card away: the two must never stack. */
+  const [selectionResetKey, setSelectionResetKey] = useState(0);
+  const [focusTarget, setFocusTarget] = useState<AlpineMapProps['focusTarget']>(null);
 
   const [place, setPlace] = useState<PlacePick>(DEFAULT_ROUTE_REQUEST.origin);
+  /** False while `place` is only the default. Nobody has said they are at UCPA. */
+  const [placeConfirmed, setPlaceConfirmed] = useState(false);
+  /** The route panel is asking "where are you now?", so the answer is about here, not about a plan. */
+  const [askingWhere, setAskingWhere] = useState(false);
+  /** A new panel is the way to open its picker, also when the tab was open already. */
+  const [routePanelKey, setRoutePanelKey] = useState(0);
+  const [routePicking, setRoutePicking] = useState(false);
+  const grownForSearch = useRef(false);
   const [routeMode, setRouteMode] = useState<RouteMode>('plan');
   const [request, setRequest] = useState<RouteRequest>(DEFAULT_ROUTE_REQUEST);
   const [panelRoute, setPanelRoute] = useState<RouteResult | null>(null);
   const [activeStep, setActiveStep] = useState<number | null>(null);
   const [meetupPlan, setMeetupPlan] = useState<MeetupPlan | null>(null);
 
-  // Someone asking for help must never read advice worked out for a demo time.
+  // Opening the help tab ends the demo for good. This covers the render in between.
   const demoMinutes = activeTab === 'help' ? null : simulatedMinutes;
   const clock = useMountainClock(demoMinutes);
+
   const gps = useGps(graph, display, Date.now());
+  const { lastFix } = gps;
   const [gpsCardOpen, setGpsCardOpen] = useState(false);
+  // useGps() puts the reason into the match, unless an earlier position is still fresh.
+  const gpsError =
+    gps.status !== 'error' ? null : gps.position ? '这次没拿到新的定位。先用刚才那次的。' : (gps.match?.message ?? '暂时没拿到定位。');
+  // For the help tab. The map and the routes use gps.match, which goes away after five minutes.
+  const lastMatch = useMemo(
+    () => (lastFix ? findNearestLocation(graph, display, lastFix.lat, lastFix.lon, lastFix.accuracyM) : null),
+    [graph, display, lastFix],
+  );
+  const pickerGps: GpsProps = {
+    gpsPosition: gps.position,
+    gpsMatch: gps.match,
+    gpsStatus: gps.status,
+    gpsError,
+    onRequestGps: gps.request,
+  };
+  // The map says what went wrong. A card left waiting would pop up at some later fix.
+  useEffect(() => {
+    if (gps.status === 'error') setGpsCardOpen(false);
+  }, [gps.status]);
 
   const options = useMemo(() => routeOptionsOf(profile, closedEdgeIds), [profile, closedEdgeIds]);
   const returnPlan = useMemo(
@@ -112,27 +179,42 @@ function Compass({ graph, display }: ResortData) {
 
   /* ---------- Getting around ---------- */
 
-  const openTab = (tab: ShellTab | null) => {
-    setActiveTab(tab);
-    if (tab === null) setSheetSize('half');
-    else setSheetSize((size) => (size === 'peek' ? 'half' : size));
-    if (tab === 'route' || tab === 'meetup') setMapSource(tab);
+  const moveTo = (here: PlacePick) => {
+    setPlace(here);
+    setPlaceConfirmed(true);
   };
 
-  const openRoute = (mode: RouteMode, change: Partial<RouteRequest>) => {
+  const openTab = (tab: ShellTab | null) => {
+    setActiveTab(tab);
+    setSelectionResetKey((key) => key + 1);
+    setAskingWhere(false);
+    grownForSearch.current = false;
+    if (tab === null) setSheetSize('half');
+    else setSheetSize((size) => (size === 'peek' ? 'half' : size));
+    // Whoever needed help is really out there. No demo time comes back after that.
+    if (tab === 'help') setSimulatedMinutes(null);
+    // The meetup tab takes over the map once a place to meet is chosen, not before.
+    if (tab === 'route') setMapSource('route');
+  };
+
+  const openRoute = (mode: RouteMode, change: Partial<RouteRequest>, askWhere = false) => {
     setRouteMode(mode);
     setRequest((prev) => ({ ...prev, startedAt: null, ...change }));
     setActiveStep(null);
     openTab('route');
     setSheetSize('half');
+    if (askWhere) {
+      setAskingWhere(true);
+      setRoutePanelKey((key) => key + 1);
+    }
   };
 
   /** The dock and the return panel answer for the same place, or they would disagree. */
   const openReturn = (from: PlacePick) => {
-    // Real people leave the help page for this. Their way home runs on real time.
-    if (activeTab === 'help') setSimulatedMinutes(null);
+    const known = placeConfirmed || from.id !== HOME_HUB;
     setPlace(from);
-    openRoute('return', { origin: from, showBackup: false });
+    setPlaceConfirmed(known);
+    openRoute('return', { origin: from, showBackup: false }, !known);
   };
   const goHome = () => openReturn(place);
 
@@ -143,55 +225,89 @@ function Compass({ graph, display }: ResortData) {
   };
 
   const changeRequest = (next: RouteRequest) => {
-    // In return mode, or half way along a route, a new start means "I am here". On the plan form it may be tomorrow.
-    if (next.origin.id !== request.origin.id && (routeMode === 'return' || activeStep !== null)) setPlace(next.origin);
+    // In return mode, half way along a route, or when asked, a new start means "I am here". On the plan form it may
+    // be tomorrow. Compared by identity: choosing UCPA once more is an answer too.
+    if (next.origin !== request.origin && (routeMode === 'return' || activeStep !== null || askingWhere)) {
+      moveTo(next.origin);
+      setAskingWhere(false);
+    }
     setRequest(next);
   };
 
   const standAt = (here: PlacePick) => {
-    setPlace(here);
+    moveTo(here);
     setRequest((prev) => ({ ...prev, origin: here, showBackup: false, startedAt: null }));
+  };
+
+  const selectStep = (idx: number | null) => {
+    setActiveStep(idx);
+    // The strip only has room for one step. The whole route needs the list back.
+    if (idx === null) setSheetSize((size) => (size === 'peek' ? 'half' : size));
+  };
+
+  const onPickingChange = (picking: boolean) => {
+    setRoutePicking(picking);
+    if (picking) return;
+    setAskingWhere(false);
+    if (!grownForSearch.current) return;
+    grownForSearch.current = false;
+    setSheetSize('half');
+  };
+
+  const focusHub = (hubId: string) => {
+    const hub = graph.hubs.find((h) => h.id === hubId);
+    if (hub) setFocusTarget((prev) => ({ ...onMap(display, hub), zoom: 1.8, key: (prev?.key ?? 0) + 1 }));
   };
 
   /* ---------- A friend's link ---------- */
 
   const hash = useSyncExternalStore(subscribeToHash, readHash);
-  const [dismissedHash, setDismissedHash] = useState<string | null>(null);
   const shared = useMemo(
     () => (hash.startsWith('#m=') ? decodeMeetupPlan(hash, graph, today) : null),
     [hash, graph, today],
   );
-  const linkWorks = shared?.ok === true;
+  const sharedHubId = shared?.ok ? shared.plan.hubId : null;
   useEffect(() => {
-    if (!linkWorks) return;
-    setActiveTab('meetup');
+    if (sharedHubId === null) return;
+    openTab('meetup');
     setSheetSize('half');
-    setMapSource('meetup');
-  }, [hash, linkWorks]);
+    focusHub(sharedHubId);
+  }, [hash, sharedHubId]);
 
   /* ---------- What the map draws ---------- */
 
-  // An open route panel reports its own result. With the sheet closed, a run marked closed on the map,
-  // a new ceiling or a new start would otherwise leave the old line lying there.
-  const { origin, destination, allowPedestrianDownload, allowNavetteFallback, showBackup } = request;
-  const routeInputs = [graph, options, origin.id, destination?.id, allowPedestrianDownload, allowNavetteFallback, routeMode];
+  const { origin, destination, allowPedestrianDownload, allowNavetteFallback, showBackup, startedAt } = request;
+  const livePlan = showBackup && returnPlan.primary && returnPlan.backup ? returnPlan.backup : returnPlan.primary;
+  // Stands still while someone steps through a route, otherwise it follows the clock.
+  const departAt = heldDeparture(activeStep !== null, startedAt, clock.minutes) ?? departureAt(routeMode, clock.minutes);
+
+  // An open route panel reports its own result. With the sheet closed, a run marked closed on the map, a new
+  // ceiling, a new start or simply a later hour would otherwise leave the old line lying there.
+  const routeInputs = [
+    graph, options, origin.id, destination?.id, allowPedestrianDownload, allowNavetteFallback, showBackup, routeMode, departAt,
+  ];
   const seenInputs = useRef(routeInputs);
   useEffect(() => {
     const changed = routeInputs.some((value, i) => value !== seenInputs.current[i]);
     seenInputs.current = routeInputs;
     if (!changed || activeTab === 'route') return;
-    const result =
-      routeMode === 'plan' && destination
-        ? findRoute(graph, origin.id, destination.id, {
-            ...options,
-            allowPedestrianDownload,
-            allowNavetteFallback,
-            departAtMinutes: departureFor(clock.minutes).minutes,
-          })
-        : null;
-    setPanelRoute(result?.ok ? result : null);
+    const found =
+      routeMode === 'return'
+        ? livePlan
+        : destination
+          ? findRoute(graph, origin.id, destination.id, {
+              ...options,
+              allowPedestrianDownload,
+              allowNavetteFallback,
+              departAtMinutes: departAt,
+            })
+          : null;
+    const next = found?.ok ? found : null;
+    setPanelRoute(next);
+    // The same way a minute later: step 3 is still step 3.
+    if (next?.edgeIds.join() === panelRoute?.edgeIds.join()) return;
     setActiveStep(null);
-    setRequest((prev) => ({ ...prev, startedAt: null }));
+    setRequest((prev) => (prev.startedAt === null ? prev : { ...prev, startedAt: null }));
   });
 
   // Meetup routes follow each squad's own settings, so only the panel can redo them. Until then, draw nothing wrong.
@@ -203,13 +319,30 @@ function Compass({ graph, display }: ResortData) {
   }, [closedEdgeIds]);
 
   const drawn = activeTab === 'help' ? null : mapSource;
-  const livePlan = showBackup && returnPlan.primary && returnPlan.backup ? returnPlan.backup : returnPlan.primary;
   const routeOnMap = routeMode === 'return' && activeTab !== 'route' && activeStep === null ? livePlan : panelRoute;
   const activeRoute = drawn === 'route' ? routeOnMap : drawn === 'meetup' ? (meetupPlan?.routeA ?? null) : null;
   const secondaryRoute = drawn === 'meetup' ? (meetupPlan?.routeB ?? null) : null;
 
+  /* ---------- The dock ---------- */
+
+  // Still "at UCPA", but a plan leads away from it: the hour that matters is the one at the far end.
+  const headingOut =
+    place.id === HOME_HUB && mapSource === 'route' && routeMode === 'plan' && panelRoute !== null && panelRoute.steps.length > 0;
+  const farEnd = headingOut && destination && destination.id !== HOME_HUB ? destination : null;
+  const arriveAt = departAt + (panelRoute?.minutesRange[1] ?? 0);
+  const farEndId = farEnd?.id;
+  const farEndPlan = useMemo(
+    () => (farEndId === undefined ? null : computeReturnToUCPA(graph, farEndId, options, arriveAt)),
+    [graph, farEndId, options, arriveAt],
+  );
+  const returnHint =
+    (farEnd && farEndPlan ? hintForDestination(farEndPlan, farEnd.label) : place.id !== HOME_HUB ? hintForPlace(returnPlan, place.label) : null) ??
+    advice.hint;
+
   /* ---------- Render ---------- */
 
+  const canStepThrough =
+    activeTab === 'route' && sheetSize !== 'peek' && !routePicking && activeStep === null && (panelRoute?.steps.length ?? 0) > 1;
   const sheetOpen = activeTab !== null && sheetSize !== 'peek';
   const sheetPeeking = activeTab !== null && sheetSize === 'peek';
   const sheetTitle =
@@ -244,29 +377,39 @@ function Compass({ graph, display }: ResortData) {
             currentHubId={place.id}
             gpsPosition={gps.position}
             closedEdgeIds={closedEdgeIds}
+            closedAtByEdge={closedAtByEdge}
             onToggleClosedEdge={toggleClosedEdge}
+            onToggleClosedEdges={toggleClosedEdges}
             onPickOrigin={(id, label) => {
               const here = { id, label };
-              setPlace(here);
+              moveTo(here);
               openRoute('plan', { origin: here, showBackup: false });
             }}
             onPickDestination={(id, label) => openRoute('plan', { destination: { id, label } })}
             onRequestGps={requestGps}
             gpsStatus={gps.status}
+            gpsError={gpsError}
+            onDismissGpsError={gps.dismissError}
             sheetOpen={sheetOpen}
             sheetPeeking={sheetPeeking}
+            // Its card needs the room the sheet has taken.
+            onMapFeatureSelect={(hasSelection) => {
+              if (hasSelection && activeTab !== null) setSheetSize('peek');
+            }}
+            selectionResetKey={selectionResetKey}
+            focusTarget={focusTarget}
           />
 
-          {/* Clear of the status bar, the compass, the sheet, and the middle where the GPS dot lands. */}
+          {/* Clear of the status bar, the compass and the sheet. Notes only take the height they need. */}
           <div
             className="pointer-events-none absolute left-2.5 right-16 z-10 flex flex-col items-start gap-2"
             style={{
               top: 'calc(3.5rem + env(safe-area-inset-top, 0px))',
-              bottom: sheetOpen ? 'calc(52% + 4.5rem)' : '54%',
+              bottom: sheetOpen ? 'calc(52% + 0.75rem)' : sheetPeeking ? '8rem' : '5rem',
             }}
           >
-            {shared?.ok === false && dismissedHash !== hash && (
-              <MapNote title="汇合链接读不出来" onClose={() => setDismissedHash(hash)}>
+            {shared?.ok === false && (
+              <MapNote title="汇合链接读不出来" onClose={clearHash}>
                 <p className="flex items-start gap-2 text-label">
                   <WarningTriangleIcon size={18} className="mt-px flex-none" />
                   请队友重新发一次，或直接问清时间和地点。
@@ -308,13 +451,27 @@ function Compass({ graph, display }: ResortData) {
       sheetSize={sheetSize}
       onSheetSizeChange={setSheetSize}
       sheetTitle={sheetTitle}
-      returnHint={advice.hint}
+      sheetFooter={
+        canStepThrough && (
+          <StepThroughButton
+            onClick={() => {
+              // Going for real now, so the plan stops following the clock.
+              setRequest((prev) => ({ ...prev, startedAt: departureAt(routeMode, clock.minutes) }));
+              setActiveStep(0);
+            }}
+          />
+        )
+      }
+      returnHint={returnHint}
       returnDeadline={advice.deadline}
+      returnUrgent={returnPlan.status === 'tight'}
       onReturnHome={goHome}
       returnOpen={activeTab === 'route' && routeMode === 'return'}
     >
       {activeTab === 'route' && (
         <RoutePanel
+          key={routePanelKey}
+          {...pickerGps}
           mode={routeMode}
           onModeChange={changeMode}
           graph={graph}
@@ -324,10 +481,21 @@ function Compass({ graph, display }: ResortData) {
           simulated={clock.simulated}
           request={request}
           onRequestChange={changeRequest}
+          hostReturnPlan={origin.id === place.id ? returnPlan : null}
           closedEdgeIds={closedEdgeIds}
-          onToggleClosedEdge={toggleClosedEdge}
+          closedAtByEdge={closedAtByEdge}
+          onToggleClosedEdges={toggleClosedEdges}
+          sheetSize={sheetSize}
+          openPickerImmediately={askingWhere}
+          onPickingChange={onPickingChange}
+          onSearchFocus={() => {
+            if (sheetSize === 'full') return;
+            grownForSearch.current = true;
+            setSheetSize('full');
+          }}
+          stepButtonInFooter
           activeStepIndex={activeStep}
-          onSelectStep={setActiveStep}
+          onSelectStep={selectStep}
           onRouteChange={setPanelRoute}
           onShowStepOnMap={(idx) => {
             setActiveStep(idx);
@@ -339,23 +507,37 @@ function Compass({ graph, display }: ResortData) {
       {activeTab === 'meetup' && (
         <MeetupPanel
           graph={graph}
+          profile={profile}
           clockMinutes={clock.minutes}
           simulated={clock.simulated}
           startAId={place.id}
           closedEdgeIds={closedEdgeIds}
+          closedAtByEdge={closedAtByEdge}
+          onToggleClosedEdges={toggleClosedEdges}
           incomingSharedPlan={shared?.ok ? shared : null}
-          onSelectPlan={setMeetupPlan}
-          onNavigateToHub={(hubId) => {
+          onDismissIncoming={clearHash}
+          onFocusHub={(hubId) => {
+            setSheetSize('peek');
+            focusHub(hubId);
+          }}
+          onSelectPlan={(plan) => {
+            setMeetupPlan(plan);
+            if (plan) setMapSource('meetup');
+          }}
+          onNavigateToHub={(hubId, askOrigin = false) => {
             const hub = graph.hubs.find((h) => h.id === hubId);
-            if (hub) openRoute('plan', { origin: place, destination: { id: hub.id, label: hub.shortName } });
+            if (hub) openRoute('plan', { origin: place, destination: { id: hub.id, label: hub.shortName } }, askOrigin);
           }}
           onReturnHome={goHome}
         />
       )}
       {activeTab === 'help' && (
         <HelpPanel
-          gpsMatch={gps.match}
-          gpsPosition={gps.position}
+          info={display.info}
+          lastFix={lastFix}
+          lastMatch={lastMatch}
+          gpsStatus={gps.status}
+          gpsError={gpsError}
           onRequestGps={gps.request}
           onOpenReturnHome={goHome}
           onOpenSummitRoute={() => openRoute('plan', { destination: SUMMIT, allowPedestrianDownload: true })}

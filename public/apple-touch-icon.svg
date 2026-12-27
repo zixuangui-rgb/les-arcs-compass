@@ -1,7 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" fill="none">
-  <rect width="180" height="180" rx="40" fill="#F7F4EE"/>
-  <path d="M32 132L76 58L100 94L120 64L148 132H32Z" fill="#17212B"/>
-  <path d="M76 58L89 79L79 84L70 76L62 84L76 58Z" fill="#F7F4EE"/>
-  <path d="M120 64L132 88L123 83L116 88L111 78L120 64Z" fill="#F7F4EE"/>
-  <circle cx="131" cy="48" r="13" fill="#D95D39"/>
+  <!-- Square on purpose: iOS and Android cut the corners themselves. -->
+  <rect width="180" height="180" fill="#F6F2E9"/>
+  <g transform="translate(10 15.25) scale(2.5)">
+    <path d="M10 49L27 21L36 35L42 27L54 49H10Z" fill="#16202A"/>
+    <path d="M27 24.4L32 32.4L29.4 31.2L27 34L24.6 31.2L22 32.4L27 24.4Z" fill="#F6F2E9"/>
+    <path d="M42 30.2L45.4 36.4L42.6 35.4L40 37L38.6 34.8L42 30.2Z" fill="#F6F2E9"/>
+    <path d="M10 49L20 42.5L30 46L41 40.5L54 49H10Z" fill="#1E5641" stroke="#F6F2E9" stroke-width="1.4" stroke-linejoin="round"/>
+    <circle cx="27" cy="14" r="4" fill="#AF3D1C"/>
+  </g>
 </svg>

@@ -4,6 +4,7 @@
  */
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { facilityOf, groupClosedEdges } from '@/engine/closures';
 import { BUFFER_FROM, HOME_BY, HOME_HUB, computeReturnToUCPA, findRoute, toClock } from '@/engine/router';
 import type {
   CuratedInfo,
@@ -29,10 +30,13 @@ import {
   WalkIcon,
   WarningTriangleIcon,
 } from '@/components/icons/AlpineIcons';
+import { telHref } from '@/components/help/FrenchCardOverlay';
+import type { SheetSize } from '@/components/shell/MobileShell';
 import type { SkiProfile } from '@/components/shell/ProfileSheet';
 import { LocationPicker } from './LocationPicker';
-import type { PlacePick } from './LocationPicker';
-import { Notice, RouteBriefView, StepTitle, formatDistance, formatRange } from './RouteBriefView';
+import type { GpsProps, PlacePick } from './LocationPicker';
+import { ClosureReceiptBar, Hazard, Notice, RouteBriefView, StepTitle, formatDistance, formatRange } from './RouteBriefView';
+import type { ClosureReceipt } from './RouteBriefView';
 
 /* ------------------------------------------------------------------ */
 /* Contract with the host                                              */
@@ -75,7 +79,7 @@ export function routeOptionsOf(profile: SkiProfile, closedEdgeIds: readonly stri
   };
 }
 
-export interface RoutePanelProps {
+export interface RoutePanelProps extends GpsProps {
   mode: RouteMode;
   onModeChange: (mode: RouteMode) => void;
   graph: SkiGraph;
@@ -87,16 +91,31 @@ export interface RoutePanelProps {
   simulated?: boolean;
   request: RouteRequest;
   onRequestChange: (next: RouteRequest) => void;
+  /**
+   * The way home the host has worked out for its own dock: same options, same minute. Pass it only when
+   * `request.origin` is the place it was worked out for. Without it the panel does the work again.
+   */
+  hostReturnPlan?: ReturnPlan | null;
   closedEdgeIds: string[];
-  /** May run several times per tap; update from the previous state. See RouteBriefView. */
-  onToggleClosedEdge: (edgeId: string) => void;
+  /** Edge id -> 'HH:mm' of the sighting. */
+  closedAtByEdge?: Record<string, string>;
+  /** A whole run or lift in one call. */
+  onToggleClosedEdges: (edgeIds: string[]) => void;
+  sheetSize?: SheetSize;
+  /** Ask "where are you?" first. Read once, when the panel mounts. */
+  openPickerImmediately?: boolean;
+  /** The picker has replaced the route, or is gone again. */
+  onPickingChange?: (picking: boolean) => void;
+  onSearchFocus?: () => void;
+  /** The host pins 一段一段看 under the sheet. */
+  stepButtonInFooter?: boolean;
   activeStepIndex: number | null;
   onSelectStep: (idx: number | null) => void;
   /** The route on screen, for the map. null = nothing to draw. */
   onRouteChange?: (route: RouteResult | null) => void;
   /** Shrink the sheet and centre the map on this step. */
   onShowStepOnMap: (idx: number) => void;
-  /** Opens the large-type French card. */
+  /** Opens the help tab: phone numbers and French cards. */
   onOpenHelp: () => void;
   ceilingRaisedNotice?: string | null;
 }
@@ -161,6 +180,37 @@ export function departureFor(now: number): { minutes: number; note: string | nul
   return { minutes: now, note: null };
 }
 
+/** On the way home it is always now. A plan waits for the lifts to run. */
+export const departureAt = (mode: RouteMode, now: number): number => (mode === 'return' ? now : departureFor(now).minutes);
+
+/** The frozen departure, or null when nobody is stepping through a route or it is too old to be true. */
+export function heldDeparture(stepping: boolean, startedAt: number | null, now: number): number | null {
+  return stepping && startedAt !== null && now >= startedAt && now - startedAt <= HOLD_MAX_MIN ? startedAt : null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Dock line                                                           */
+/* ------------------------------------------------------------------ */
+
+/** One line of a 320px phone. The time must survive, so the name gives way. */
+const clip = (label: string, max: number) => (label.length > max ? `${label.slice(0, max - 1).trimEnd()}…` : label);
+
+/** `plan` starts at the destination, at the slow arrival time. null = nothing useful to say. */
+export function hintForDestination(plan: ReturnPlan, label: string): string | null {
+  const name = clip(label, 12);
+  if (plan.latestDepartureMinutes !== null) return `到 ${name} 后，最晚 ${toClock(plan.latestDepartureMinutes)} 往回走`;
+  return plan.primary === null && plan.status !== 'home' ? `现在去 ${name}，来不及回来` : null;
+}
+
+/** Says from where. A time without a place is worthless once people have moved on. null = keep the general line. */
+export function hintForPlace(plan: ReturnPlan, label: string): string | null {
+  if (plan.latestDepartureMinutes === null) return null;
+  const latest = toClock(plan.latestDepartureMinutes);
+  const name = clip(label, 16);
+  if (plan.status === 'tight') return `现在就走，${latest} 前 · 从 ${name}`;
+  return plan.status === 'navette' ? `从 ${name} · ${latest} 前去坐班车` : `从 ${name} · ${latest} 前走`;
+}
+
 /* ------------------------------------------------------------------ */
 /* Panel                                                               */
 /* ------------------------------------------------------------------ */
@@ -175,17 +225,30 @@ export function RoutePanel({
   simulated = false,
   request,
   onRequestChange,
+  hostReturnPlan = null,
   closedEdgeIds,
-  onToggleClosedEdge,
+  closedAtByEdge,
+  onToggleClosedEdges,
+  sheetSize = 'half',
+  openPickerImmediately = false,
+  onPickingChange,
+  onSearchFocus,
+  stepButtonInFooter = false,
   activeStepIndex,
   onSelectStep,
   onRouteChange,
   onShowStepOnMap,
   onOpenHelp,
   ceilingRaisedNotice = null,
+  gpsPosition,
+  gpsMatch,
+  gpsStatus,
+  gpsError,
+  onRequestGps,
 }: RoutePanelProps) {
   const id = useId();
-  const [picking, setPicking] = useState<'origin' | 'destination' | null>(null);
+  const [picking, setPicking] = useState<'origin' | 'destination' | null>(openPickerImmediately ? 'origin' : null);
+  const [receipt, setReceipt] = useState<ClosureReceipt | null>(null);
   const [lastMode, setLastMode] = useState(mode);
   // The dock must land on the result, never on a picker left open.
   if (mode !== lastMode) {
@@ -194,17 +257,17 @@ export function RoutePanel({
   }
 
   const { origin, destination, allowPedestrianDownload, allowNavetteFallback, startedAt } = request;
-  const stepping = activeStepIndex !== null;
-  const held =
-    stepping && startedAt !== null && nowMinutes >= startedAt && nowMinutes - startedAt <= HOLD_MAX_MIN ? startedAt : null;
+  const held = heldDeparture(activeStepIndex !== null, startedAt, nowMinutes);
   const departure = departureFor(nowMinutes);
   const returnAt = held ?? nowMinutes;
   const planAt = held ?? departure.minutes;
 
   const options = useMemo(() => routeOptionsOf(profile, closedEdgeIds), [profile, closedEdgeIds]);
+  // A frozen departure is another minute than the host's.
+  const known = held === null ? hostReturnPlan : null;
   const plan = useMemo(
-    () => (mode === 'return' ? computeReturnToUCPA(graph, origin.id, options, returnAt) : null),
-    [mode, graph, origin.id, options, returnAt],
+    () => (mode === 'return' ? (known ?? computeReturnToUCPA(graph, origin.id, options, returnAt)) : null),
+    [mode, known, graph, origin.id, options, returnAt],
   );
   const planned = useMemo(
     () =>
@@ -250,13 +313,25 @@ export function RoutePanel({
     openedFrom.current = null;
   }, [picking, id]);
 
+  const onPickingChangeRef = useRef(onPickingChange);
+  useEffect(() => {
+    onPickingChangeRef.current = onPickingChange;
+  }, [onPickingChange]);
+  const isPicking = picking !== null;
+  useEffect(() => onPickingChangeRef.current?.(isPicking), [isPicking]);
+
   const update = (patch: Partial<RouteRequest>) => {
+    setReceipt(null);
     onRequestChange({ ...request, startedAt: null, ...patch });
     if (activeStepIndex !== null) onSelectStep(null);
   };
+  /** Tapping a card is only a look: the plan goes on following the clock. */
   const selectStep = (idx: number | null) => {
-    if (idx === null) onRequestChange({ ...request, startedAt: null });
-    else if (held === null) onRequestChange({ ...request, startedAt: mode === 'return' ? nowMinutes : departure.minutes });
+    if (idx === null && startedAt !== null) onRequestChange({ ...request, startedAt: null });
+    onSelectStep(idx);
+  };
+  const stepThrough = (idx: number) => {
+    if (held === null) onRequestChange({ ...request, startedAt: departureAt(mode, nowMinutes) });
     onSelectStep(idx);
   };
 
@@ -265,9 +340,14 @@ export function RoutePanel({
       <LocationPicker
         key={picking}
         graph={graph}
-        display={display}
         purpose={picking}
         value={picking === 'origin' ? origin : destination}
+        gpsPosition={gpsPosition}
+        gpsMatch={gpsMatch}
+        gpsStatus={gpsStatus}
+        gpsError={gpsError}
+        onRequestGps={onRequestGps}
+        onSearchFocus={onSearchFocus}
         onClose={() => setPicking(null)}
         onPick={(place) => {
           setPicking(null);
@@ -283,11 +363,17 @@ export function RoutePanel({
       graph={graph}
       activeStepIndex={activeStepIndex}
       onSelectStep={selectStep}
+      onStepThrough={stepThrough}
       closedEdgeIds={closedEdgeIds}
-      onToggleClosedEdge={onToggleClosedEdge}
+      onToggleClosedEdges={onToggleClosedEdges}
+      onMarkedClosed={setReceipt}
       profile={profile}
       ceilingRaisedNotice={ceilingRaisedNotice}
       compactHeader={compactHeader}
+      sheetSize={sheetSize}
+      // The answer above the way home already carries the tag.
+      tag={mode === 'plan' && simulated ? <DemoTag /> : undefined}
+      stepButtonInFooter={stepButtonInFooter}
       onShowStepOnMap={onShowStepOnMap}
       onStartFromStep={(place) => update({ origin: place, showBackup: false })}
     />
@@ -296,24 +382,46 @@ export function RoutePanel({
   // One step at a time: nothing above it but what could make it wrong.
   if (activeStepIndex !== null && shown?.steps[activeStepIndex]) {
     const deadline = mode === 'return' && !onBackup ? (plan?.latestDepartureMinutes ?? null) : null;
+    const demo = simulated ? '演示时间。' : '';
+    const timing =
+      held === null || nowMinutes <= held ? null : deadline !== null && nowMinutes > deadline ? (
+        <Hazard>{`${demo}已经过了 ${toClock(deadline)} 这个最晚动身时间。还没出发的话，回到全程重新算。`}</Hazard>
+      ) : (
+        <Notice>{`${demo}按 ${toClock(held)} 出发算的。走岔了或晚了很多，就从现在的位置重算。`}</Notice>
+      );
+    const peeking = sheetSize === 'peek';
     return (
-      <div>
-        {held !== null && nowMinutes > held && (
-          <div className="mb-2">
-            <Notice>
-              {simulated && '演示时间。'}
-              {deadline !== null && nowMinutes > deadline
-                ? `已经过了 ${toClock(deadline)} 这个最晚动身时间。还没出发的话，回到全程重新算。`
-                : `按 ${toClock(held)} 出发算的。走岔了或晚了很多，就从现在的位置重算。`}
-            </Notice>
-          </div>
-        )}
+      <div className="flex flex-col gap-2">
+        {!peeking && timing}
         {brief(shown)}
+        {/* The one line of controls has to stay where the thumb is. */}
+        {peeking && timing}
       </div>
     );
   }
 
-  const closures = <ClosedPills graph={graph} closedEdgeIds={closedEdgeIds} onToggleClosedEdge={onToggleClosedEdge} />;
+  // Gone as soon as the run is open again, whichever way that happened: undoing twice would close it.
+  const closedNow = new Set(closedEdgeIds.map(facilityOf));
+  const undoable = receipt !== null && receipt.edgeIds.every((edgeId) => closedNow.has(facilityOf(edgeId)));
+  const closures = (
+    <>
+      {receipt && undoable && (
+        <ClosureReceiptBar
+          receipt={receipt}
+          onUndo={() => {
+            setReceipt(null);
+            onToggleClosedEdges(receipt.edgeIds);
+          }}
+        />
+      )}
+      <ClosedPills
+        graph={graph}
+        closedEdgeIds={closedEdgeIds}
+        closedAtByEdge={closedAtByEdge}
+        onToggleClosedEdges={onToggleClosedEdges}
+      />
+    </>
+  );
 
   if (mode === 'return' && plan) {
     return (
@@ -380,7 +488,7 @@ export function RoutePanel({
       {closures}
 
       {nowMinutes >= BUFFER_FROM && nowMinutes < EVENING_FROM && (
-        <GoHomeButton onClick={() => onModeChange('return')}>已经过了 15:00，先看怎么回 UCPA</GoHomeButton>
+        <GoHomeButton onClick={() => onModeChange('return')}>已经过了 {toClock(BUFFER_FROM)}，先看怎么回 UCPA</GoHomeButton>
       )}
 
       {!destination ? (
@@ -454,7 +562,7 @@ export function RoutePanel({
 
           <div className="border-t border-line pt-2">
             <SwitchRow
-              title="允许坐厢式缆车下行"
+              title="允许坐缆车下山"
               detail="观光用。只算核实过能载人下行的缆车。"
               checked={allowPedestrianDownload}
               onChange={(checked) => update({ allowPedestrianDownload: checked })}
@@ -549,8 +657,10 @@ function ReturnAnswer(props: ReturnAnswerProps) {
         <>
           {!onBackup && latest !== null && (
             <section className="rounded-paper bg-pine p-4 text-parchment">
-              <p className="tnum flex flex-wrap items-center gap-2 text-display font-semibold">
-                {plan.status === 'tight' ? `最晚 ${toClock(latest)} 动身` : `建议 ${toClock(latest)} 前动身`}
+              <p className="tnum flex flex-wrap items-baseline gap-x-2 text-title font-semibold">
+                {plan.status === 'tight' ? '最晚' : '建议'}
+                <span className="text-clock">{toClock(latest)}</span>
+                {plan.status === 'tight' ? '动身' : '前动身'}
                 {demo}
               </p>
               <p className="tnum mt-1 text-body">{plan.headline}</p>
@@ -678,7 +788,7 @@ function NoSkiingHome({ plan, info, nowMinutes, simulated, onOpenHelp, onChangeP
         className="press flex min-h-14 w-full items-center justify-center gap-2 rounded-paper bg-ink px-3 text-title font-semibold text-white"
       >
         <RescueCrossIcon size={22} className="flex-none" />
-        打开求助大字法语卡
+        去求助页拨号 / 看法语卡
       </button>
 
       <div className="flex flex-col gap-2">
@@ -711,7 +821,7 @@ function NoSkiingHome({ plan, info, nowMinutes, simulated, onOpenHelp, onChangeP
           </button>
           {showLate && (
             <div className="mt-3 flex flex-col gap-3">
-              <Notice>已经超出我们的安全余量。先问到每一部缆车都还开，再动身。</Notice>
+              <Hazard>已经超出我们的安全余量。先问到每一部缆车都还开，再动身。</Hazard>
               <RouteOutline route={late} />
             </div>
           )}
@@ -729,11 +839,10 @@ function NoSkiingHome({ plan, info, nowMinutes, simulated, onOpenHelp, onChangeP
   );
 }
 
-/** Dialled exactly as printed, minus the (0) that is only for calls inside France. */
 function PhoneLink({ label, phone }: { label: string; phone: string }) {
   return (
     <a
-      href={`tel:${phone.replace('(0)', '').replace(/[^\d+]/g, '')}`}
+      href={telHref(phone)}
       className="press flex min-h-16 items-center gap-3 rounded-paper border border-line-strong bg-surface px-3 py-2 text-ink no-underline active:bg-sunken"
     >
       <PhoneIcon size={24} className="flex-none" />
@@ -745,15 +854,16 @@ function PhoneLink({ label, phone }: { label: string; phone: string }) {
   );
 }
 
+/** The router's notes that keep people from getting stranded. The rest is good to know. */
+const STRANDING = /^别|^午后别|只能叫出租车|天黑了/;
+
 /** The phone numbers have their own buttons, and the bus card already covers the walk from the stop. */
 function NoteList({ notes, withoutBusWalk = false }: { notes: string[]; withoutBusWalk?: boolean }) {
   const rest = notes.filter((n) => !n.startsWith('雪道救援') && !(withoutBusWalk && n.startsWith('下车的 Gare Routière')));
   if (rest.length === 0) return null;
   return (
     <div className="flex flex-col gap-2">
-      {rest.map((note) => (
-        <Notice key={note}>{note}</Notice>
-      ))}
+      {rest.map((note) => (STRANDING.test(note) ? <Hazard key={note}>{note}</Hazard> : <Notice key={note}>{note}</Notice>))}
     </div>
   );
 }
@@ -792,9 +902,9 @@ function SummitDescent({ graph, options, arriveAt, black }: { graph: SkiGraph; o
         </p>
       )}
       <div className="mt-2 flex flex-col gap-2">
-        <Notice>
+        <Hazard>
           <span lang="fr">Varet</span> 上站和 <span lang="fr">Aiguille Rouge</span> 下站之间要走一小段换乘。跟着缆车的指示牌走，别随人群滑出去。
-        </Notice>
+        </Hazard>
         <Notice>两部缆车都怕大风。出发前先看它们今天开不开。</Notice>
       </div>
     </section>
@@ -836,10 +946,7 @@ function Refusal({
   return (
     <section className="flex flex-col gap-3">
       <div className="paper-card p-4">
-        <p className="flex items-center gap-2 text-title font-semibold">
-          <WarningTriangleIcon size={24} className="flex-none" />
-          按现在的条件，没有合适的路
-        </p>
+        <p className="text-title font-semibold">按现在的条件，没有合适的路</p>
         <p className="tnum mt-1 text-body">{failure.message}</p>
         {others.length > 0 && (
           <ul className="m-0 mt-2 flex list-none flex-col gap-1 p-0 text-label">
@@ -882,52 +989,34 @@ function Suggestion({ suggestion, onAccept }: { suggestion: RouteSuggestion; onA
 /* Small shared pieces                                                 */
 /* ------------------------------------------------------------------ */
 
-interface ClosedGroup {
-  key: string;
-  label: string;
-  ids: string[];
-}
-
-/** One pill per sign, however many OSM pieces are behind it. */
-function ClosedPills({
+/** One pill per closed run or lift, however many OSM pieces are behind it. One tap reopens all of it. */
+export function ClosedPills({
   graph,
   closedEdgeIds,
-  onToggleClosedEdge,
+  closedAtByEdge,
+  onToggleClosedEdges,
 }: {
   graph: SkiGraph;
-  closedEdgeIds: string[];
-  onToggleClosedEdge: (edgeId: string) => void;
+  closedEdgeIds: readonly string[];
+  closedAtByEdge?: Record<string, string>;
+  onToggleClosedEdges: (edgeIds: string[]) => void;
 }) {
-  const groups = useMemo(() => {
-    const edges = new Map(graph.edges.map((e) => [e.id, e]));
-    const found = new Map<string, ClosedGroup>();
-    for (const id of closedEdgeIds) {
-      const e = edges.get(id);
-      const piste = e?.kind === 'piste';
-      const key = piste ? `${e.name}|${e.grade}` : id.split('~')[0]!;
-      const label = e?.name ?? (piste ? `没名字的${PISTE_LABEL[e.grade ?? 'unknown']}` : '没名字的缆车');
-      const group = found.get(key);
-      if (group) group.ids.push(id);
-      else found.set(key, { key, label, ids: [id] });
-    }
-    return [...found.values()];
-  }, [graph, closedEdgeIds]);
+  const groups = useMemo(() => groupClosedEdges(graph, closedEdgeIds, closedAtByEdge), [graph, closedEdgeIds, closedAtByEdge]);
 
   if (groups.length === 0) return null;
   return (
     <div className="flex flex-wrap gap-x-2 gap-y-1" role="group" aria-label="你标记的关闭">
-      {groups.map(({ key, label, ids }) => (
+      {groups.map(({ key, label, markedAt, edgeIds }) => (
         <button
           key={key}
           type="button"
-          aria-label={`已标记关闭 ${label}，点一下取消`}
-          onClick={() => {
-            for (const id of ids) onToggleClosedEdge(id);
-          }}
+          aria-label={`已关: ${label}${markedAt ? `，${markedAt} 标记` : ''}。点一下重新打开`}
+          onClick={() => onToggleClosedEdges(edgeIds)}
           className="press flex h-12 max-w-full items-center rounded-paper"
         >
           <span className="paper-pill min-w-0 text-label font-semibold">
-            <span className="min-w-0 truncate">已标记关闭: {label}</span>
+            <span className="min-w-0 truncate">已关: {label}</span>
+            {markedAt && <span className="tnum flex-none font-normal text-granite">· {markedAt}</span>}
             <CloseIcon size={14} className="flex-none" />
           </span>
         </button>

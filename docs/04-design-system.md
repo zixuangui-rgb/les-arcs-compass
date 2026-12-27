@@ -18,7 +18,7 @@
 | `ink` / `granite` | 正文、关键信息、状态 / 次要说明 |
 | `line` / `line-strong` | 装饰细线 / 控件边框、面板边界 |
 | `pine` / `pine-deep` / `pine-wash` | 回 UCPA、已选中 / 松绿按下 / 选中底色 |
-| `terracotta` | 只用于「演示」标记 |
+| `terracotta` | 「演示」标记；汇合时 B 队的路线和旗子 |
 | `white` | `ink`、`terracotta` 底上的字。`pine` 底上的字用 `parchment` |
 | `piste-green` `piste-blue` `piste-red` `piste-black` `piste-natur` `piste-casing` | 只画雪道难度和白色外描边 |
 
@@ -29,6 +29,7 @@
 | `text-body` 17 | 正文 |
 | `text-title` 20 | 面板标题、主按钮 |
 | `text-display` 22 | 救援电话、分步指令、汇合时间 |
+| `text-clock` 28 | 要远看的大时刻：最晚动身、汇合时间。必须加 `tnum` |
 
 - **状态和警告**：`ink` + 图标 + 说清楚的文字，例如 `WarningTriangleIcon` 加「缆车已关」。不新造红色，也不借 `piste-red` 或 `terracotta`。
 - **遮罩**：`bg-ink/40`。没有 `black`。
@@ -54,12 +55,12 @@
 | `ink` | `#16202A` | 14.8 | 16.5 | 正文、关键指令、普通主按钮 |
 | `granite` | `#4E5B68` | 6.2 | 7.0 | 次要说明 |
 | `pine` | `#1E5641` | 7.6 | 8.5 | 回 UCPA、已选中 |
-| `terracotta` | `#AF3D1C` | 5.4 | 6.0 | 少量高亮，目前只用于「演示」标记 |
+| `terracotta` | `#AF3D1C` | 5.4 | 6.0 | 「演示」标记；地图上 B 队的路线和旗子 |
 | `line-strong` | `#857C6C` | 3.7 | 4.1 | 控件边框 |
 | `line` | `#D9D0BF` | — | — | 装饰细线，不承担信息 |
 
 - **`granite` 是 AA，不是 AAA。** 时间、地点、动作和求助信息必须用 `ink`。
-- `terracotta` 接近红道，不进地图，不表示警告或「推荐」。
+- `terracotta` 接近红道，在地图上只有一个用途：汇合时 **B 队的路线**。它靠两层编码区分：赤陶色线身，加一条不间断的羊皮纸色亮芯（A 队是松绿线身加流动短划）。宽度和亮芯让它不会被看成红道的短划线，去掉颜色也能分清两队；旗子上另写 A / B。不表示警告或「推荐」。
 - `pine` 全天不变色、不闪烁。时间变紧时，变的是文字。
 
 ### 1.2 雪道
@@ -86,6 +87,7 @@ Tailwind 默认调色板已关闭。`text-gray-400`、`from-purple-500` 这类�
 
 | 类 | 字号 / 行高 | 用途 |
 |---|---|---|
+| `text-clock` | 28 / 34 | 大号等宽时刻，只放数字，必须加 `tnum` |
 | `text-display` | 22 / 30 | 救援电话、分步指令、汇合时间 |
 | `text-title` | 20 / 28 | 面板标题、主按钮、回 UCPA |
 | `text-body` | 17 / 26 | 正文 |

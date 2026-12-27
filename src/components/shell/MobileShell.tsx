@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import type { MouseEventHandler, ReactNode } from 'react';
+import type { MouseEvent as ReactMouseEvent, MouseEventHandler, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import type { PisteGrade } from '@/engine/types';
 import {
   ChevronIcon,
@@ -229,14 +229,14 @@ export function TimePopover({
           </p>
 
           {realTimeOnly ? (
-            <p className="tnum mt-3 text-display font-semibold">
+            <p className="tnum mt-3 text-clock font-semibold">
               {formatClock(clock.minutes)} {clock.zone}
             </p>
           ) : (
             <>
               <div className="mt-3 flex items-center justify-between gap-2">
                 <StepButton label={`−${DEMO_STEP} 分`} onClick={() => shift(-DEMO_STEP)} />
-                <output className="tnum text-display font-semibold">
+                <output className="tnum text-clock font-semibold">
                   {formatClock(clock.minutes)}
                 </output>
                 <StepButton label={`+${DEMO_STEP} 分`} onClick={() => shift(DEMO_STEP)} />
@@ -298,10 +298,26 @@ export interface ReturnHomeDockProps {
   compact?: boolean;
   /** Shown in the compact pill, e.g. 15:10 or 坐班车. */
   returnDeadline?: string;
+  /** Hardly any slack left: the pill says 现在走. */
+  urgent?: boolean;
   /** The advice was worked out for a demo time, so say so. */
   simulated?: boolean;
-  /** The sheet title already says 回 UCPA 1600: the pill keeps to the deadline. */
-  titled?: boolean;
+  /** The help sheet is open: 先看求助 would send people in a circle. */
+  onHelp?: boolean;
+  /** The sheet shows the way home right now. */
+  current?: boolean;
+}
+
+const CLOCK_TIME = /^\d{1,2}:\d{2}$/;
+
+/** The chalet on the pill already says "home", so the words go to the deadline. */
+function pillLabel({ returnDeadline, urgent, simulated, onHelp }: Pick<ReturnHomeDockProps, 'returnDeadline' | 'urgent' | 'simulated' | 'onHelp'>): string {
+  if (onHelp) return '回 UCPA';
+  const demo = simulated ? '演示 · ' : '';
+  if (!returnDeadline) return `${demo}回 UCPA`;
+  // 坐班车 or 先看求助 is an instruction already and takes no 现在走.
+  if (!CLOCK_TIME.test(returnDeadline)) return `${demo}${returnDeadline}`;
+  return urgent ? `${demo}现在走 ${returnDeadline}` : `${demo}${returnDeadline} 前走`;
 }
 
 export function ReturnHomeDock({
@@ -309,20 +325,21 @@ export function ReturnHomeDock({
   onPress,
   compact = false,
   returnDeadline,
+  urgent = false,
   simulated = false,
-  titled = false,
+  onHelp = false,
+  current = false,
 }: ReturnHomeDockProps) {
   const spokenHint = simulated ? `演示 · ${hint}` : hint;
 
   if (compact) {
-    const label = [simulated ? '演示' : titled && returnDeadline ? null : '回 UCPA', returnDeadline ?? (simulated ? '回 UCPA' : null)]
-      .filter(Boolean)
-      .join(' · ');
+    const label = pillLabel({ returnDeadline, urgent, simulated, onHelp });
     return (
       <button
         type="button"
         onClick={onPress}
         aria-label={`${label}，回 UCPA 1600，${hint}`}
+        aria-current={current ? 'true' : undefined}
         className="press flex h-12 flex-none items-center rounded-paper"
       >
         <span className="tnum flex h-10 items-center gap-1 whitespace-nowrap rounded-[0.625rem] bg-pine px-2 text-label font-semibold text-parchment">
@@ -408,8 +425,9 @@ export function BottomTabBar({ active, onChange, sheetId }: BottomTabBarProps) {
 
 export type SheetSize = 'peek' | 'half' | 'full';
 
+/** AlpineMap keeps PEEK_COVER_REM in step with `peek`. */
 const SHEET_HEIGHT: Record<SheetSize, string> = {
-  peek: '10.5rem',
+  peek: '9.25rem',
   half: '56%',
   full: 'calc(100% - 3.25rem - env(safe-area-inset-top, 0px))',
 };
@@ -420,6 +438,83 @@ const NEXT_SIZE: Record<SheetSize, { size: SheetSize; label: string }> = {
   half: { size: 'full', label: '展开全屏' },
   full: { size: 'peek', label: '缩小，露出地图' },
 };
+
+const SIZE_ORDER: SheetSize[] = ['peek', 'half', 'full'];
+/** Below this a finger is only trembling, and the tap still counts. */
+const DRAG_SLOP = 10;
+/** Past this the sheet moves on by one size. */
+const DRAG_STEP = 36;
+
+/** The sheet follows the finger on its header. One drag is one size; down from `peek` closes it. */
+function useSheetDrag(size: SheetSize, onResize: (next: SheetSize) => void, onClose: () => void) {
+  const sheetRef = useRef<HTMLElement>(null);
+  const dragRef = useRef<{ id: number; startY: number; height: number; moving: boolean } | null>(null);
+  const swallowClickRef = useRef(false);
+
+  const finish = (dy: number) => {
+    const drag = dragRef.current;
+    dragRef.current = null;
+    if (!drag?.moving) return;
+    // Hand the height back to React first; the transition then runs from wherever the finger left it.
+    if (sheetRef.current) {
+      sheetRef.current.style.transition = '';
+      sheetRef.current.style.height = SHEET_HEIGHT[size];
+    }
+    if (Math.abs(dy) <= DRAG_STEP) return;
+    const next = SIZE_ORDER[SIZE_ORDER.indexOf(size) + (dy < 0 ? 1 : -1)];
+    if (next) onResize(next);
+    else if (dy > 0) onClose();
+  };
+
+  const cancel = (event: ReactPointerEvent<HTMLElement>) => {
+    if (dragRef.current?.id === event.pointerId) finish(0);
+  };
+
+  const headerProps = {
+    onPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
+      if (!event.isPrimary || event.button !== 0 || !sheetRef.current) return;
+      swallowClickRef.current = false;
+      dragRef.current = {
+        id: event.pointerId,
+        startY: event.clientY,
+        height: sheetRef.current.offsetHeight,
+        moving: false,
+      };
+    },
+    onPointerMove: (event: ReactPointerEvent<HTMLElement>) => {
+      const drag = dragRef.current;
+      const sheet = sheetRef.current;
+      if (!drag || !sheet || drag.id !== event.pointerId) return;
+      const dy = event.clientY - drag.startY;
+      if (!drag.moving) {
+        if (Math.abs(dy) < DRAG_SLOP) return;
+        // Captured only now: an earlier capture would take the click away from the buttons.
+        drag.moving = true;
+        swallowClickRef.current = true;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        sheet.style.transition = 'none';
+      }
+      const tallest = size === 'full' ? drag.height : (sheet.parentElement?.clientHeight ?? drag.height) - 52;
+      sheet.style.height = `${Math.max(56, Math.min(tallest, drag.height - dy))}px`;
+    },
+    onPointerUp: (event: ReactPointerEvent<HTMLElement>) => {
+      const drag = dragRef.current;
+      if (drag?.id === event.pointerId) finish(event.clientY - drag.startY);
+    },
+    onPointerCancel: cancel,
+    // Also fires after every normal pointerup, when there is nothing left to finish.
+    onLostPointerCapture: cancel,
+    // A drag that began on a button must not press it. Keyboard clicks have no detail.
+    onClickCapture: (event: ReactMouseEvent<HTMLElement>) => {
+      if (!swallowClickRef.current || event.detail === 0) return;
+      swallowClickRef.current = false;
+      event.preventDefault();
+      event.stopPropagation();
+    },
+  };
+
+  return { sheetRef, headerProps };
+}
 
 export interface MobileShellProps {
   /** Must fill its parent. Keep labels out of the top 48px. */
@@ -443,6 +538,8 @@ export interface MobileShellProps {
   returnHint: string;
   /** Short form for the sheet header, e.g. 15:10 or 坐班车. Pass it whenever there is one. */
   returnDeadline?: string;
+  /** Hardly any slack left: the header pill says 现在走 15:10. The colour stays the same. */
+  returnUrgent?: boolean;
   onReturnHome: () => void;
   /** The sheet shows the way home right now. */
   returnOpen?: boolean;
@@ -465,6 +562,7 @@ export function MobileShell({
   sheetFooter,
   returnHint,
   returnDeadline,
+  returnUrgent = false,
   onReturnHome,
   returnOpen = false,
   desk,
@@ -514,20 +612,11 @@ export function MobileShell({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [activeTab, panel, closeSheet]);
 
-  // A demo time forgotten yesterday must not become today's advice.
-  useEffect(() => {
-    if (simulatedMinutes === null) return;
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') onSimulatedMinutesChange(null);
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [simulatedMinutes, onSimulatedMinutesChange]);
-
   const resizeSheet = (next: SheetSize) => {
     setOwnSize(next);
     onSheetSizeChange?.(next);
   };
+  const { sheetRef, headerProps } = useSheetDrag(size, resizeSheet, closeSheet);
 
   const openWith =
     (next: 'profile' | 'time'): MouseEventHandler<HTMLButtonElement> =>
@@ -572,26 +661,38 @@ export function MobileShell({
               </div>
             ) : (
               <section
+                ref={sheetRef}
                 id={sheetId}
                 aria-labelledby={`${sheetId}-title`}
                 className="paper-sheet sheet-rise sheet-resize absolute inset-x-0 bottom-0 z-10 flex flex-col"
                 style={{ height: SHEET_HEIGHT[size] }}
               >
-                <header className="flex h-14 flex-none items-center gap-1 border-b border-line pl-4 pr-1">
+                <header
+                  {...headerProps}
+                  className="relative flex h-14 flex-none cursor-grab touch-none items-center border-b border-line pl-3 pr-1 select-none active:cursor-grabbing"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1 left-1/2 h-1 w-9 -translate-x-1/2 rounded-full bg-line-strong"
+                  />
                   <h2
                     id={`${sheetId}-title`}
-                    className="min-w-0 flex-1 truncate text-title font-semibold"
+                    className="mr-1 truncate min-w-0 flex-1 text-title/6 font-semibold"
                   >
                     {sheetTitle ?? TAB_LABEL[activeTab]}
                   </h2>
-                  <ReturnHomeDock
-                    compact
-                    titled={returnOpen}
-                    hint={returnHint}
-                    returnDeadline={returnDeadline}
-                    simulated={adviceSimulated}
-                    onPress={onReturnHome}
-                  />
+                  {(!returnOpen || size === 'peek') && (
+                    <ReturnHomeDock
+                      compact
+                      current={returnOpen}
+                      onHelp={activeTab === 'help'}
+                      hint={returnHint}
+                      returnDeadline={returnDeadline}
+                      urgent={returnUrgent}
+                      simulated={adviceSimulated}
+                      onPress={onReturnHome}
+                    />
+                  )}
                   <button
                     type="button"
                     onClick={() => resizeSheet(NEXT_SIZE[size].size)}
@@ -612,7 +713,7 @@ export function MobileShell({
                 {/* Keyed, so a new tab always starts at the top. */}
                 <div
                   key={activeTab}
-                  className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4"
+                  className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 ${size === 'peek' ? 'py-2' : 'py-4'}`}
                 >
                   {children}
                 </div>

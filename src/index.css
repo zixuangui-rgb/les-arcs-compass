@@ -45,7 +45,7 @@
     "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Noto Sans CJK SC",
     "Microsoft YaHei", system-ui, sans-serif;
 
-  /* Five steps, 13px is the floor. */
+  /* Six steps, 13px is the floor. `clock` is for times only, always with `tnum`. */
   --text-micro: 0.8125rem;
   --text-micro--line-height: 1.125rem;
   --text-label: 0.9375rem;
@@ -56,6 +56,8 @@
   --text-title--line-height: 1.75rem;
   --text-display: 1.375rem;
   --text-display--line-height: 1.875rem;
+  --text-clock: 1.75rem;
+  --text-clock--line-height: 2.125rem;
 
   --radius-paper: 0.75rem;
   --radius-sheet: 1.125rem;
@@ -248,6 +250,36 @@
 
 @keyframes fade-in {
   from {
+    opacity: 0;
+  }
+}
+
+/* ---------- Map motion ---------- */
+
+/* Shows the direction when a route loads, then rests: a phone in the cold has no battery to spare. */
+.arc-flow {
+  stroke-dasharray: 4 14;
+  animation: arc-flow 1.8s linear 3;
+}
+
+.arc-pulse {
+  opacity: 0.25;
+  animation: arc-pulse 2.4s ease-out infinite;
+}
+
+@keyframes arc-flow {
+  to {
+    stroke-dashoffset: -36;
+  }
+}
+
+@keyframes arc-pulse {
+  from {
+    transform: scale(0.7);
+    opacity: 0.5;
+  }
+  to {
+    transform: scale(2);
     opacity: 0;
   }
 }

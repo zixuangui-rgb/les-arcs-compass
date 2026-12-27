@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { groupClosedEdges } from '@/engine/closures';
 import { computeMeetupPlans, HOME_HUB, planningClose, toClock } from '@/engine/router';
 import type {
   DecodeResult,
@@ -28,7 +29,8 @@ import {
   WarningTriangleIcon,
 } from '@/components/icons/AlpineIcons';
 import { CEILING_LABEL, EQUIPMENT_LABEL } from '@/components/shell/ProfileSheet';
-import type { SkillCeiling } from '@/components/shell/ProfileSheet';
+import type { SkiProfile, SkillCeiling } from '@/components/shell/ProfileSheet';
+import { ClosedPills } from '@/components/route/RoutePanel';
 import {
   buildMeetupCard,
   describeLeave,
@@ -47,21 +49,32 @@ export type DecodedMeetupPlan = Extract<DecodeResult, { ok: true }>;
 
 export interface MeetupPanelProps {
   graph: SkiGraph;
+  /** Whoever holds the phone. Their squad skis like this until they say otherwise. */
+  profile: SkiProfile;
   /** Minutes since midnight, Europe/Paris. */
   clockMinutes: number;
   /** clockMinutes is a demo time. Cards made from it say so. */
   simulated?: boolean;
-  /** Hub or graph node, e.g. from GPS. People can still change it here. */
+  /** Where the phone is: hub or graph node, e.g. from GPS. People can still change it here. */
   startAId?: string;
-  /** Pass it only when the squads are already in different places. */
+  /** Pass it only when the host knows where both squads are. */
   startBId?: string;
   /** Lifts and runs someone saw closed today. */
   closedEdgeIds?: readonly string[];
+  /** Edge id -> 'HH:mm' of the sighting. */
+  closedAtByEdge?: Record<string, string>;
+  /** Reopen from here. Without it the closures are only named. */
+  onToggleClosedEdges?: (edgeIds: string[]) => void;
   /** From a friend's link. */
   incomingSharedPlan?: DecodedMeetupPlan | null;
+  /** Read and understood: forget the link, or it greets them at every launch. */
+  onDismissIncoming?: () => void;
+  /** Show the place on the map. */
+  onFocusHub?: (hubId: string) => void;
   /** Draw routeA and routeB. Called again when the clock changes the plan; null clears the map. */
   onSelectPlan: (plan: MeetupPlan | null) => void;
-  onNavigateToHub: (hubId: string) => void;
+  /** `askOrigin`: find out where they are first, do not assume UCPA. */
+  onNavigateToHub: (hubId: string, askOrigin?: boolean) => void;
   onReturnHome: () => void;
 }
 
@@ -76,6 +89,8 @@ interface Squad {
 interface Draft {
   /** The starting points handed in by the host when this draft was made. */
   seed: string;
+  /** The profile the squads were filled in from. */
+  profileKey: string;
   squadA: Squad;
   squadB: Squad;
   startAId: string;
@@ -116,7 +131,29 @@ const foodHint = (plan: MeetupPlan) =>
   (plan.hub.roadAccess ? '在村镇一侧，找室内吃饭更方便' : '室内座位没核实，带上野餐');
 
 const squadLabel = ({ maxGrade, equipment, avoidDragLifts }: Squad) =>
-  `${CEILING_LABEL[maxGrade]} · ${EQUIPMENT_LABEL[equipment]}${avoidDragLifts ? '避拖牵' : ''}`;
+  [CEILING_LABEL[maxGrade], EQUIPMENT_LABEL[equipment], ...(avoidDragLifts ? ['避拖牵'] : [])].join(' · ');
+
+/* ---------- Who holds the phone ---------- */
+
+/** A is the squad that skis everything. */
+export const ownSquad = (profile: SkiProfile): SquadId => (profile.maxGrade === 'black' ? 'A' : 'B');
+
+/** One squad is the person with the phone, exactly as in their profile. The other is a guess to correct. */
+export function squadsFor(profile: SkiProfile): { squadA: Squad; squadB: Squad } {
+  const { maxGrade, equipment, avoidDragLifts } = profile;
+  const own: Squad = { maxGrade, equipment, avoidDragLifts };
+  return ownSquad(profile) === 'A'
+    ? { squadA: own, squadB: { maxGrade: 'blue', equipment: 'snowboard', avoidDragLifts: true } }
+    : { squadA: { maxGrade: 'black', equipment: 'ski', avoidDragLifts: false }, squadB: own };
+}
+
+type Starts = Pick<Draft, 'startAId' | 'startBId' | 'apart'>;
+
+/** The phone has moved. Its own squad moves with it; a squad set down somewhere else stays there. */
+export function followPhone(prev: Starts, here: string, own: SquadId): Starts {
+  if (!prev.apart) return { startAId: here, startBId: here, apart: false };
+  return own === 'A' ? { ...prev, startAId: here } : { ...prev, startBId: here };
+}
 
 /* ------------------------------------------------------------------ */
 /* Panel                                                               */
@@ -124,37 +161,42 @@ const squadLabel = ({ maxGrade, equipment, avoidDragLifts }: Squad) =>
 
 export function MeetupPanel({
   graph,
+  profile,
   clockMinutes,
   simulated = false,
   startAId = HOME_HUB,
   startBId,
   closedEdgeIds,
+  closedAtByEdge,
+  onToggleClosedEdges,
   incomingSharedPlan = null,
+  onDismissIncoming,
+  onFocusHub,
   onSelectPlan,
   onNavigateToHub,
   onReturnHome,
 }: MeetupPanelProps) {
   const id = useId();
+  const own = ownSquad(profile);
   const seed = `${startAId}|${startBId ?? ''}`;
-  const places = {
-    seed,
-    startAId,
-    startBId: startBId ?? startAId,
-    apart: startBId !== undefined && startBId !== startAId,
-    selectedHubId: null,
-  };
+  const profileKey = `${profile.maxGrade}|${profile.equipment}|${profile.avoidDragLifts}`;
+  const placesAfter = (prev: Starts): Starts =>
+    startBId === undefined ? followPhone(prev, startAId, own) : { startAId, startBId, apart: startBId !== startAId };
   const [draft, setDraft] = useState<Draft>(
     () =>
       rememberedDraft ?? {
-        ...places,
-        squadA: { maxGrade: 'black', equipment: 'ski', avoidDragLifts: false },
-        squadB: { maxGrade: 'blue', equipment: 'snowboard', avoidDragLifts: true },
+        ...placesAfter({ startAId, startBId: startAId, apart: false }),
+        ...squadsFor(profile),
+        seed,
+        profileKey,
         dwellMinutes: 15,
+        selectedHubId: null,
         lastCard: null,
       },
   );
-  // The host moved the starting point: follow it, keep how people ski.
-  if (draft.seed !== seed) setDraft({ ...draft, ...places });
+  // The host moved the starting point: follow it, keep how people ski. A new profile: the other way round.
+  if (draft.seed !== seed) setDraft({ ...draft, ...placesAfter(draft), seed, selectedHubId: null });
+  else if (draft.profileKey !== profileKey) setDraft({ ...draft, ...squadsFor(profile), profileKey, selectedHubId: null });
   useEffect(() => {
     rememberedDraft = draft;
   }, [draft]);
@@ -165,8 +207,8 @@ export function MeetupPanel({
 
   const { squadA, squadB, apart, dwellMinutes, selectedHubId, lastCard } = draft;
   const closedKey = closedEdgeIds?.join('|') ?? '';
-  const plans = useMemo(() => {
-    const optionsOf = (squad: Squad): RouteOptions => ({ ...squad, closedEdgeIds });
+  const plansWithout = (closed: readonly string[] | undefined) => {
+    const optionsOf = (squad: Squad): RouteOptions => ({ ...squad, closedEdgeIds: closed });
     return computeMeetupPlans(
       graph,
       draft.startAId,
@@ -176,8 +218,10 @@ export function MeetupPanel({
       apart ? draft.startBId : draft.startAId,
       dwellMinutes,
     );
-    // closedKey stands in for closedEdgeIds, which may be a new array on every render.
-  }, [graph, clockMinutes, draft.startAId, draft.startBId, apart, squadA, squadB, dwellMinutes, closedKey]);
+  };
+  // closedKey stands in for closedEdgeIds, which may be a new array on every render.
+  const planInputs = [graph, clockMinutes, draft.startAId, draft.startBId, apart, squadA, squadB, dwellMinutes, closedKey];
+  const plans = useMemo(() => plansWithout(closedEdgeIds), planInputs);
   const edges = useMemo(() => new Map(graph.edges.map((edge) => [edge.id, edge])), [graph]);
 
   const selectedPlan = plans.find((plan) => plan.hub.id === selectedHubId) ?? null;
@@ -185,10 +229,16 @@ export function MeetupPanel({
     selectedHubId !== null && selectedPlan === null
       ? graph.hubs.find((hub) => hub.id === selectedHubId)
       : undefined;
+  // Would it still work with everything open? Then the closures are the reason, not the hour.
+  const droppedByClosure = useMemo(
+    () => droppedHub !== undefined && closedKey !== '' && plansWithout(undefined).some((plan) => plan.hub.id === droppedHub.id),
+    [droppedHub, ...planInputs],
+  );
 
   // Tell the map about every change, including the plan going away, but stay silent until a first choice.
+  // A choice from before the sheet was closed counts: the map may still be showing it.
   const onSelectPlanRef = useRef(onSelectPlan);
-  const hasChosen = useRef(false);
+  const hasChosen = useRef(rememberedDraft !== null && rememberedDraft.selectedHubId !== null);
   useEffect(() => {
     onSelectPlanRef.current = onSelectPlan;
   }, [onSelectPlan]);
@@ -210,7 +260,7 @@ export function MeetupPanel({
 
   const today = parisToday().date;
   const placeOptions = graph.hubs.map((hub) => ({ id: hub.id, label: hub.shortName }));
-  for (const place of [startAId, startBId]) {
+  for (const place of [startAId, startBId, draft.startAId, draft.startBId]) {
     if (place === undefined || placeOptions.some((option) => option.id === place)) continue;
     const name = graph.nodes.find((node) => node.id === place)?.name;
     placeOptions.unshift({ id: place, label: name ? `${name}（地图选点）` : '地图上选的位置' });
@@ -225,6 +275,8 @@ export function MeetupPanel({
           today={today}
           clockMinutes={clockMinutes}
           onNavigateToHub={onNavigateToHub}
+          onFocusHub={onFocusHub}
+          onDismiss={onDismissIncoming}
         />
       )}
 
@@ -237,6 +289,9 @@ export function MeetupPanel({
           <ShareIcon size={22} className="flex-none" />
           <span className="min-w-0 flex-1">
             <span className="tnum block text-label font-semibold">
+              {lastCard.simulated && (
+                <span className="mr-1.5 rounded bg-terracotta px-1.5 text-micro font-semibold text-white">演示</span>
+              )}
               上一张汇合卡 · {lastCard.meetAt} · {lastCard.code}
             </span>
             <span className="block text-micro text-granite">
@@ -260,7 +315,9 @@ export function MeetupPanel({
             >
               <span className="flex w-full items-center gap-2 text-body font-semibold">
                 <SquadMark squad={squadId} />
-                <span className="flex-1">{squadId} 组</span>
+                <span className="flex-1">
+                  {squadId} 组{squadId === own && <span className="text-label font-medium"> · 我</span>}
+                </span>
                 <ChevronIcon
                   direction={editing === squadId ? 'up' : 'down'}
                   size={16}
@@ -281,11 +338,25 @@ export function MeetupPanel({
           />
         )}
 
+        <label className="flex min-h-12 items-center gap-3">
+          <span className="min-w-0 flex-1 text-body">两组现在在不同位置？</span>
+          <input
+            type="checkbox"
+            role="switch"
+            className="switch"
+            checked={apart}
+            onChange={(event) => {
+              // Back together means: where the phone is.
+              const mine = own === 'A' ? draft.startAId : draft.startBId;
+              patch(event.target.checked ? { apart: true } : { apart: false, startAId: mine, startBId: mine });
+            }}
+          />
+        </label>
         <PlaceSelect
           label={apart ? 'A 组现在在' : '两组现在在'}
           value={draft.startAId}
           options={placeOptions}
-          onChange={(place) => patch({ startAId: place })}
+          onChange={(place) => patch(apart ? { startAId: place } : { startAId: place, startBId: place })}
         />
         {apart && (
           <PlaceSelect
@@ -295,16 +366,6 @@ export function MeetupPanel({
             onChange={(place) => patch({ startBId: place })}
           />
         )}
-        <label className="flex min-h-12 items-center gap-3">
-          <span className="min-w-0 flex-1 text-body">两组现在在不同位置？</span>
-          <input
-            type="checkbox"
-            role="switch"
-            className="switch"
-            checked={apart}
-            onChange={(event) => patch({ apart: event.target.checked })}
-          />
-        </label>
 
         <div role="group" aria-labelledby={`${id}-dwell`}>
           <p id={`${id}-dwell`} className="mb-1.5 text-label font-semibold">
@@ -327,10 +388,24 @@ export function MeetupPanel({
         </div>
       </section>
 
+      {closedEdgeIds && closedEdgeIds.length > 0 && onToggleClosedEdges && (
+        <section aria-label="两组都会绕开的地方">
+          <p className="text-label text-granite">你标记了关闭，两组都会绕开：</p>
+          <ClosedPills
+            graph={graph}
+            closedEdgeIds={closedEdgeIds}
+            closedAtByEdge={closedAtByEdge}
+            onToggleClosedEdges={onToggleClosedEdges}
+          />
+        </section>
+      )}
+
       {droppedHub && (
         <Notice>
-          按现在的时间和设置，两组去 {droppedHub.shortName}{' '}
-          就赶不及回来了，已从列表拿掉。要是已经约好，先联系队友换个地方。
+          {droppedByClosure
+            ? `你标记了 ${closedNames(graph, closedEdgeIds ?? [])} 关闭，绕开以后，两组去 ${droppedHub.shortName} 就到不了或赶不及回来，已从列表拿掉。`
+            : `按现在的时间和设置，两组去 ${droppedHub.shortName} 就赶不及回来了，已从列表拿掉。`}
+          要是已经约好，先联系队友换个地方。
         </Notice>
       )}
 
@@ -369,6 +444,12 @@ export function MeetupPanel({
       {openCard && <MeetupCardModal card={openCard} onClose={() => setOpenCard(null)} />}
     </div>
   );
+}
+
+/** "Varet、Belvédère 等 4 处" */
+function closedNames(graph: SkiGraph, closedEdgeIds: readonly string[]): string {
+  const names = [...new Set(groupClosedEdges(graph, closedEdgeIds).map((group) => group.label))];
+  return names.length > 2 ? `${names.slice(0, 2).join('、')} 等 ${names.length} 处` : names.join('、');
 }
 
 /* ------------------------------------------------------------------ */
@@ -457,7 +538,7 @@ function HubCard({ plan, selected, cue, onToggle, onMakeCard }: HubCardProps) {
             <span className="block text-body">{hub.meetSpot}</span>
           </span>
           <span className="flex-none text-right">
-            <span className="tnum block text-display font-semibold">
+            <span className="tnum block text-clock font-semibold">
               {toClock(plan.meetAtMinutes)}
             </span>
             <span className="tnum block text-label text-granite">约 {formatEle(hub.ele)}</span>
@@ -672,10 +753,17 @@ interface IncomingCardProps {
   shared: DecodedMeetupPlan;
   today: string;
   clockMinutes: number;
-  onNavigateToHub: (hubId: string) => void;
+  onNavigateToHub: (hubId: string, askOrigin?: boolean) => void;
+  onFocusHub?: (hubId: string) => void;
+  onDismiss?: () => void;
 }
 
-function IncomingCard({ graph, shared, today, clockMinutes, onNavigateToHub }: IncomingCardProps) {
+const INCOMING_BUTTON =
+  'press min-h-12 flex-1 rounded-paper border border-line-strong bg-surface px-3 text-label font-semibold active:bg-sunken';
+
+const inWeChat = () => typeof navigator !== 'undefined' && /MicroMessenger/i.test(navigator.userAgent);
+
+function IncomingCard({ graph, shared, today, clockMinutes, onNavigateToHub, onFocusHub, onDismiss }: IncomingCardProps) {
   const id = useId();
   const { plan, code, stale } = shared;
   const hub = graph.hubs.find((h) => h.id === plan.hubId);
@@ -694,6 +782,12 @@ function IncomingCard({ graph, shared, today, clockMinutes, onNavigateToHub }: I
         收到队友发来的汇合约定
       </h3>
 
+      {inWeChat() && (
+        <p className="mt-3 rounded-paper bg-sunken px-3 py-2.5 text-label font-medium">
+          在微信里打开？点右上角 ··· 选在浏览器打开，离线才能用
+        </p>
+      )}
+
       {stale && (
         <div role="alert" className="mt-3">
           <Notice>
@@ -710,10 +804,10 @@ function IncomingCard({ graph, shared, today, clockMinutes, onNavigateToHub }: I
 
       {hub ? (
         <>
-          <p className="tnum mt-3 text-display font-semibold">
+          <p className="tnum mt-3 text-clock font-semibold">
             {toClock(plan.meetAtMinutes)}{' '}
             <span className="text-label font-medium">
-              {plan.date === today ? '今天' : plan.date} · 停留 {plan.waitMinutes} 分钟
+              {plan.date === today ? '今天' : plan.date} · 等到 {toClock(plan.meetAtMinutes + plan.waitMinutes)}
             </span>
           </p>
           <p className="text-title font-semibold">{hub.shortName}</p>
@@ -731,7 +825,7 @@ function IncomingCard({ graph, shared, today, clockMinutes, onNavigateToHub }: I
           </dl>
           <button
             type="button"
-            onClick={() => onNavigateToHub(hub.id)}
+            onClick={() => onNavigateToHub(hub.id, true)}
             className={`press mt-3 flex min-h-14 w-full items-center justify-center gap-2 rounded-paper px-3 text-title font-semibold ${
               stale ? 'border border-line-strong bg-surface active:bg-sunken' : 'bg-ink text-white'
             }`}
@@ -743,6 +837,19 @@ function IncomingCard({ graph, shared, today, clockMinutes, onNavigateToHub }: I
       ) : (
         <p className="mt-3 text-body">这张地图里找不到约定的地点。请队友直接告诉你在哪碰头。</p>
       )}
+
+      <div className="mt-2 flex gap-2">
+        {hub && onFocusHub && (
+          <button type="button" onClick={() => onFocusHub(hub.id)} className={INCOMING_BUTTON}>
+            在地图上看
+          </button>
+        )}
+        {onDismiss && (
+          <button type="button" onClick={onDismiss} className={INCOMING_BUTTON}>
+            记下了 · 关闭
+          </button>
+        )}
+      </div>
     </section>
   );
 }

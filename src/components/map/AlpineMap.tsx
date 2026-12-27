@@ -15,6 +15,7 @@ import type {
   ReactNode,
 } from 'react';
 import mapBounds from '@/data/map-bounds.json';
+import { facilityOf, groupClosedEdges } from '@/engine/closures';
 import { HOME_HUB } from '@/engine/router';
 import type {
   DisplayLift,
@@ -27,16 +28,9 @@ import type {
   SkiGraph,
   SkiNode,
 } from '@/engine/types';
-import {
-  CompassRoseSvg,
-  LocateIcon,
-  MeetupIcon,
-  UcpaChaletIcon,
-  WarningTriangleIcon,
-} from '@/components/icons/AlpineIcons';
-import { CEILING_LABEL } from '@/components/shell/ProfileSheet';
+import { CloseIcon, CompassRoseSvg, LocateIcon, MeetupIcon, UcpaChaletIcon } from '@/components/icons/AlpineIcons';
 import type { SkiProfile } from '@/components/shell/ProfileSheet';
-import { FeatureDrawerCard, facilityOf, formatMetres, pisteLimit } from './FeatureDrawerCard';
+import { FeatureDrawerCard, formatMetres, pisteLimit, SUMMIT_ELE } from './FeatureDrawerCard';
 
 /* ------------------------------------------------------------------ */
 /* Public contract                                                     */
@@ -68,11 +62,22 @@ export interface AlpineMapProps {
   currentHubId?: string | null;
   gpsPosition?: { lat: number; lon: number; accuracyM: number } | null;
   closedEdgeIds: string[];
+  /** Edge id -> 'HH:mm' of the sighting. */
+  closedAtByEdge?: Record<string, string>;
   onToggleClosedEdge: (edgeId: string) => void;
+  /** A whole run or lift in one update. Falls back to onToggleClosedEdge. */
+  onToggleClosedEdges?: (edgeIds: string[]) => void;
   onPickOrigin: (hubOrNodeId: string, label: string) => void;
   onPickDestination: (hubOrNodeId: string, label: string) => void;
   onRequestGps: () => void;
   gpsStatus?: 'idle' | 'locating' | 'ready' | 'error';
+  /** Why there is no position. Without it the map uses its own words. */
+  gpsError?: string | null;
+  onDismissGpsError?: () => void;
+  /** A card opened or closed. Hosts shrink their sheet to `peek`, so the card has room. */
+  onMapFeatureSelect?: (hasSelection: boolean) => void;
+  /** Each new value closes the card, e.g. when a sheet opens. */
+  selectionResetKey?: number;
   /** The half sheet hides the lower part of the map. */
   sheetOpen?: boolean;
   /** The sheet is down to its smallest size and hides only a strip. */
@@ -206,10 +211,18 @@ interface Geo {
   edges: Map<string, SkiEdge>;
   nodes: Map<string, SkiNode>;
   hubs: (HubPoint & XY)[];
+  /** By display polyline. A tap then measures only the few lines around it. */
+  boxes: Map<readonly number[], Box>;
 }
 
 function buildGeo(display: SkiDisplay, graph: SkiGraph): Geo {
+  const boxes = new Map<readonly number[], Box>();
+  for (const { pts } of [...display.pistes, ...display.lifts]) {
+    const box = boxOf(pts);
+    if (box) boxes.set(pts, box);
+  }
   return {
+    boxes,
     pistes: new Map(display.pistes.map((p) => [p.id, p])),
     lifts: new Map(display.lifts.map((l) => [l.id, l])),
     edges: new Map(graph.edges.map((e) => [e.id, e])),
@@ -283,8 +296,13 @@ const TOP_INSET = 64;
 const BOTTOM_INSET = 64;
 /** Share of the map covered by the half sheet. */
 const SHEET_SHARE = 0.52;
-/** What the `peek` sheet covers, in rem: its 10.5 minus the 3.5 the map already leaves free. */
-const PEEK_COVER_REM = 7;
+/** What the `peek` sheet covers, in rem: its 9.25 minus the 3.5 the map already leaves free. */
+const PEEK_COVER_REM = 5.75;
+/** Room a route needs above and below its own line. Flags stand on top of their point. */
+const ROUTE_TOP_PAD = 78;
+const ROUTE_BOTTOM_PAD = 28;
+/** Label plus stem of a FlagPin. */
+const FLAG_HEIGHT = 44;
 const SCALE_STEPS = [1000, 500, 200, 100, 50];
 const SCALE_BAR_MAX = 90;
 
@@ -298,8 +316,12 @@ class MapCamera {
   /** Pixels hidden at the bottom by the sheet or a card. */
   bottomInset = 0;
   metresPerPx = 1;
+  /** Fingers are down. A new band would make React redraw the mountain in the middle of a pinch. */
+  holding = false;
   onBand: (band: Band) => void = () => {};
 
+  /** Top padding of the last fitted route. Panning limits must leave room for it. */
+  private routeTop = 0;
   private drawn: Camera = { tx: 0, ty: 0, s: 1 };
   private els: CameraElements | null = null;
   private markers: { el: HTMLElement; x: number; y: number }[] = [];
@@ -317,6 +339,7 @@ class MapCamera {
     cancelAnimationFrame(this.frame);
     this.frame = 0;
     this.els = null;
+    this.markers = [];
   }
 
   resize(w: number, h: number): void {
@@ -362,19 +385,25 @@ class MapCamera {
   }
 
   /** Camera that shows a box inside the part of the map nobody covers. */
-  fit(box: Box, padX: number, maxScale: number): Camera {
+  fit(box: Box, padX: number, maxScale: number, top = TOP_INSET, bottom = this.hidden, minShare = 0.55): Camera {
     const availW = Math.max(80, this.w - 2 * padX);
-    const availH = Math.max(80, this.h - TOP_INSET - this.hidden);
+    const availH = Math.max(80, this.h - top - bottom);
     const s = clamp(
       Math.min(availW / Math.max(1, box.x1 - box.x0), availH / Math.max(1, box.y1 - box.y0)),
-      this.homeScale * 0.55,
+      this.homeScale * minShare,
       maxScale,
     );
-    return this.centredOn({ x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2 }, s);
+    return this.centredOn({ x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2 }, s, top, bottom);
   }
 
-  centredOn(p: XY, s: number): Camera {
-    const middle = TOP_INSET + Math.max(80, this.h - TOP_INSET - this.hidden) / 2;
+  /** Like `fit`, with room for the flags. A long route behind a half sheet may shrink further than usual. */
+  fitToRoute(box: Box, maxScale: number, topPad = ROUTE_TOP_PAD, bottomPad = ROUTE_BOTTOM_PAD): Camera {
+    this.routeTop = Math.max(ROUTE_TOP_PAD, topPad);
+    return this.fit(box, 48, maxScale, this.routeTop, this.hidden + bottomPad, 0.35);
+  }
+
+  centredOn(p: XY, s: number, top = TOP_INSET, bottom = this.hidden): Camera {
+    const middle = top + Math.max(80, this.h - top - bottom) / 2;
     return this.clamped({ s, tx: this.w / 2 - p.x * s, ty: middle - p.y * s });
   }
 
@@ -388,7 +417,7 @@ class MapCamera {
     return {
       s,
       tx: axis(tx, this.w, MAP_W * s, side, side),
-      ty: axis(ty, this.h, MAP_H * s, TOP_INSET + 60, this.hidden + 60),
+      ty: axis(ty, this.h, MAP_H * s, Math.max(TOP_INSET + 60, this.routeTop), this.hidden + 60),
     };
   }
 
@@ -566,7 +595,8 @@ class MapCamera {
     this.els.stage.style.transform = 'translate3d(0, 0, 0)';
     this.placeMarkers();
     this.drawScale();
-    this.onBand(bandOf(s));
+    // Every gesture ends in settle() or fling(), and both commit once more.
+    if (!this.holding) this.onBand(bandOf(s));
   }
 
   /** 1 km when it fits, otherwise the next round number down. */
@@ -616,7 +646,7 @@ const SPINE_LIFTS = new Set([
   'Télévillage',
 ]);
 
-type LiftLook = 'cable' | 'chair' | 'drag' | 'carpet' | 'muted';
+type LiftLook = 'cable' | 'chair' | 'drag' | 'carpet' | 'muted' | 'closed';
 
 /** [lat, lon] north to south, from sideBoundaries.ridge in data/curated-overrides.json. */
 const RIDGE: [number, number][] = [
@@ -704,7 +734,8 @@ function PinText({ y, french = true, children }: { y: number; french?: boolean; 
 /* ------------------------------------------------------------------ */
 
 interface Scene {
-  pistes: { piste: DisplayPiste; ghost: boolean }[];
+  /** ghost: above this skier's ceiling. */
+  pistes: { piste: DisplayPiste; look: 'open' | 'ghost' | 'closed' }[];
   lifts: { lift: DisplayLift; look: LiftLook }[];
   /** In the overview, runs stay a quiet backdrop. */
   soft: boolean;
@@ -718,14 +749,14 @@ function buildScene(
   band: Band,
   closed: ReadonlySet<string>,
 ): Scene {
-  const pistes =
+  const pistes: Scene['pistes'] =
     mode === 'zones' && band === 0
       ? []
       : display.pistes.map((piste) => {
           const groomed = geo.edges.get(piste.id)?.groomed ?? 'unknown';
           const tooHard =
             mode === 'safe' && (!piste.routable || pisteLimit({ ...piste, groomed }, profile) !== null);
-          return { piste, ghost: tooHard || closed.has(piste.id) };
+          return { piste, look: closed.has(piste.id) ? 'closed' : tooHard ? 'ghost' : 'open' };
         });
 
   const lifts: Scene['lifts'] = [];
@@ -734,8 +765,9 @@ function buildScene(
     if (mode === 'zones' && band === 0 && !SPINE_LIFTS.has(lift.name ?? '')) continue;
     if (lift.liftType === 'magic_carpet' && (band === 0 || mode === 'zones')) continue;
     const drag = lift.liftType === 'drag_lift';
-    const look: LiftLook =
-      closed.has(lift.id) || lift.liftType === 'unknown' || (drag && mode === 'safe' && profile.avoidDragLifts)
+    const look: LiftLook = closed.has(lift.id)
+      ? 'closed'
+      : lift.liftType === 'unknown' || (drag && mode === 'safe' && profile.avoidDragLifts)
         ? 'muted'
         : drag
           ? 'drag'
@@ -785,14 +817,31 @@ function placeLabels(candidates: MapLabel[], reserved: Box[], floor: number): Ma
 }
 
 /** OSM has the Aiguille Rouge at 3227 m. The PRD and the rest of this app write 3226. */
-const SIGNED_ELE: Record<string, number> = { n1724584008: 3226 };
+const SIGNED_ELE: Record<string, number> = { n1724584008: SUMMIT_ELE };
 
-function buildLabels(display: SkiDisplay, geo: Geo, scene: Scene, mode: MapLayerMode, band: Band): MapLabel[] {
+/** South of 45.54 and east of 6.845: the Mont Pourri glaciers. No lift goes there, and the zoom buttons sit on top. */
+const OFF_RESORT = project(45.54, 6.845);
+
+/** One closed run or lift, one badge. */
+interface ClosedMark extends XY {
+  key: string;
+  text: string;
+}
+
+function buildLabels(
+  display: SkiDisplay,
+  geo: Geo,
+  scene: Scene,
+  mode: MapLayerMode,
+  band: Band,
+  closedMarks: ClosedMark[],
+): MapLabel[] {
   const floor = FLOOR[band];
   const candidates: MapLabel[] = [];
 
   if (mode === 'all') {
     for (const p of display.peaks) {
+      if (p.x > OFF_RESORT.x && p.y > OFF_RESORT.y) continue;
       if (band === 0 && p.ele < 3700) continue;
       candidates.push({ key: p.id, kind: 'peak', text: p.name, detail: formatMetres(SIGNED_ELE[p.id] ?? p.ele), x: p.x, y: p.y });
     }
@@ -802,14 +851,15 @@ function buildLabels(display: SkiDisplay, geo: Geo, scene: Scene, mode: MapLayer
     const named: (MapLabel & { len: number })[] = [];
     for (const { lift, look } of scene.lifts) {
       const mid = midOf(lift.pts);
-      if (!lift.name || !mid || look === 'carpet') continue;
+      // The badge of a closed lift carries its name.
+      if (!lift.name || !mid || look === 'carpet' || look === 'closed') continue;
       // Lifts are the landmarks people ask for, so they win over runs of equal length.
       named.push({ key: lift.id, kind: 'lift', text: lift.name, ...mid, len: lengthOf(lift.pts) * 1.5 });
     }
     // One label per run: the longest of its pieces carries the name.
     const runs = new Map<string, MapLabel & { len: number }>();
-    for (const { piste, ghost } of scene.pistes) {
-      if (!piste.name || ghost || scene.soft) continue;
+    for (const { piste, look } of scene.pistes) {
+      if (!piste.name || look !== 'open' || scene.soft) continue;
       const key = `${piste.name}|${piste.grade}`;
       const len = lengthOf(piste.pts);
       const mid = midOf(piste.pts);
@@ -821,20 +871,28 @@ function buildLabels(display: SkiDisplay, geo: Geo, scene: Scene, mode: MapLayer
     candidates.push(...named.filter((l) => l.len * floor > textWidth(l.text) * 0.6));
   }
 
-  const reserved =
+  const badges =
+    band === 0
+      ? []
+      : closedMarks.map(({ text, x, y }): Box => {
+          const half = (textWidth(text) / 2 + 18) / floor;
+          return { x0: x - half, x1: x + half, y0: y - 13 / floor, y1: y + 13 / floor };
+        });
+  const hubs =
     mode === 'zones'
       ? []
       : geo.hubs.map((h): Box => {
-          const w = textWidth(h.shortName) + 20;
+          const lines = hubLines(h);
+          const w = Math.max(...lines.map(textWidth)) + 20;
           const side = HUB_LABEL_SIDE[h.id] ?? 'right';
           return {
-            x0: h.x - (side === 'left' ? w : side === 'bottom' ? w / 2 : 16) / floor,
+            x0: h.x - (side === 'left' || side === 'top' ? w : side === 'bottom' ? w / 2 : 16) / floor,
             x1: h.x + (side === 'right' ? w : side === 'bottom' ? w / 2 : 16) / floor,
-            y0: h.y - 14 / floor,
+            y0: h.y - (side === 'top' ? 16 + 18 * lines.length : 14) / floor,
             y1: h.y + (side === 'bottom' ? 32 : 14) / floor,
           };
         });
-  return placeLabels(candidates, reserved, floor);
+  return placeLabels(candidates, [...badges, ...hubs], floor);
 }
 
 /* ------------------------------------------------------------------ */
@@ -849,9 +907,10 @@ const PisteLines = memo(function PisteLines({ scene, band }: { scene: Scene; ban
     let muted = '';
     const typical = TYPICAL[band];
     const a = 4.4 / typical;
-    for (const { piste, ghost } of scene.pistes) {
+    for (const { piste, look } of scene.pistes) {
+      if (look === 'closed') continue; // ClosedLines
       const d = pathOf(piste.pts);
-      if (ghost) {
+      if (look === 'ghost') {
         muted += d;
         continue;
       }
@@ -915,7 +974,8 @@ const PisteLines = memo(function PisteLines({ scene, band }: { scene: Scene; ban
 
 const LiftLines = memo(function LiftLines({ scene, band }: { scene: Scene; band: Band }) {
   const { lines, ticks, stations } = useMemo(() => {
-    const byLook: Record<LiftLook, string> = { cable: '', chair: '', drag: '', carpet: '', muted: '' };
+    // `closed` is collected like the others and left to ClosedLines.
+    const byLook: Record<LiftLook, string> = { cable: '', chair: '', drag: '', carpet: '', muted: '', closed: '' };
     let bars = '';
     let dots = '';
     const typical = TYPICAL[band];
@@ -951,6 +1011,42 @@ const LiftLines = memo(function LiftLines({ scene, band }: { scene: Scene; band:
       <path {...FIXED} d={lines.carpet} className="stroke-ink" strokeWidth={width + 1} strokeDasharray="1.5 2" />
       <path {...FIXED} d={stations} className="stroke-piste-casing" strokeWidth={width * 2 + 5} strokeLinecap="round" />
       <path {...FIXED} d={stations} className="stroke-ink" strokeWidth={width * 2 + 2} strokeLinecap="round" />
+    </g>
+  );
+});
+
+/** Short terracotta dashes crossed out in ink. Never the quiet grey of a run that is only too hard. */
+const ClosedLines = memo(function ClosedLines({ scene, band }: { scene: Scene; band: Band }) {
+  const { lines, crosses } = useMemo(() => {
+    const shut = [
+      ...scene.pistes.filter(({ look }) => look === 'closed').map(({ piste }) => piste.pts),
+      ...scene.lifts.filter(({ look }) => look === 'closed').map(({ lift }) => lift.pts),
+    ];
+    const typical = TYPICAL[band];
+    const arm = 2.6 / typical;
+    const gap = 16 / typical;
+    let marks = '';
+    for (const pts of shut) {
+      along(pts, gap / 2, gap, (x, y, ux, uy) => {
+        // Both diagonals of a small square lying along the line.
+        for (const side of [1, -1]) {
+          const dx = (ux - side * uy) * arm;
+          const dy = (uy + side * ux) * arm;
+          marks +=
+            `M${(x - dx).toFixed(1)} ${(y - dy).toFixed(1)}` + `L${(x + dx).toFixed(1)} ${(y + dy).toFixed(1)}`;
+        }
+      });
+    }
+    return { lines: shut.map(pathOf).join(''), crosses: marks };
+  }, [scene, band]);
+
+  if (!lines) return null;
+  const width = PISTE_WIDTH[band];
+  return (
+    <g fill="none" strokeLinejoin="round">
+      <path {...FIXED} d={lines} className="stroke-piste-casing" strokeWidth={width + 2.6} strokeLinecap="round" />
+      <path {...FIXED} d={lines} className="stroke-terracotta" strokeWidth={width * 0.8} strokeDasharray="3 3" />
+      <path {...FIXED} d={crosses} className="stroke-ink" strokeWidth={1.5} />
     </g>
   );
 });
@@ -1068,21 +1164,14 @@ function RouteLines({ trace, squad }: { trace: Trace; squad: 'a' | 'b' }) {
       <path {...FIXED} d={trace.bus} className={colour} strokeWidth={4} strokeDasharray="12 8" strokeLinecap="butt" />
       {/* Squad B keeps a solid light core, so the two differ without colour. */}
       {squad === 'a' ? (
-        <path {...FIXED} d={trace.solid} className="arc-flow stroke-parchment" strokeWidth={2} />
+        // Keyed: the dashes run three times (index.css), and every new route starts them again.
+        <path key={trace.solid} {...FIXED} d={trace.solid} className="arc-flow stroke-parchment" strokeWidth={2} />
       ) : (
         <path {...FIXED} d={trace.solid} className="stroke-parchment" strokeWidth={1.6} />
       )}
     </g>
   );
 }
-
-const MAP_CSS = `
-.arc-flow { stroke-dasharray: 4 14; animation: arc-flow 1.8s linear infinite; }
-.arc-pulse { opacity: 0.25; animation: arc-pulse 2.4s ease-out infinite; }
-@keyframes arc-flow { to { stroke-dashoffset: -36; } }
-@keyframes arc-pulse { from { transform: scale(0.7); opacity: 0.5; } to { transform: scale(2); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .arc-flow, .arc-pulse { animation: none; } }
-`;
 
 /* ------------------------------------------------------------------ */
 /* Markers                                                             */
@@ -1102,7 +1191,7 @@ function Marker({ x, y, z = 0, children }: XY & { z?: number; children: ReactNod
   );
 }
 
-type LabelSide = 'left' | 'right' | 'bottom';
+type LabelSide = 'left' | 'right' | 'bottom' | 'top';
 
 /** Chosen so the nine names stay apart on a 375 px phone showing the whole mountain. */
 const HUB_LABEL_SIDE: Record<string, LabelSide> = {
@@ -1113,15 +1202,21 @@ const HUB_LABEL_SIDE: Record<string, LabelSide> = {
   'arc-2000-bowl': 'right',
   'col-de-la-chal': 'bottom',
   'plan-peisey': 'right',
-  'aiguille-rouge-summit': 'left',
+  // Above, and flush with the pin on the right: Col de la Chal lies lower to the west, the zoom buttons to the east.
+  'aiguille-rouge-summit': 'top',
   'villaroger-base': 'left',
 };
 
 const HUB_LAYOUT: Record<LabelSide, string> = {
-  left: 'right-0 translate-x-3.5 -translate-y-1/2 flex-row-reverse',
-  right: 'left-0 -translate-x-3.5 -translate-y-1/2 flex-row',
-  bottom: 'left-0 -translate-x-1/2 -translate-y-3.5 flex-col',
+  left: 'right-0 translate-x-3.5 -translate-y-1/2 flex-row-reverse items-center',
+  right: 'left-0 -translate-x-3.5 -translate-y-1/2 flex-row items-center',
+  bottom: 'left-0 -translate-x-1/2 -translate-y-3.5 flex-col items-center',
+  top: 'right-0 bottom-0 translate-x-3.5 translate-y-3.5 flex-col-reverse items-end',
 };
+
+/** What is written next to a hub, line by line. */
+const hubLines = (hub: HubPoint): string[] =>
+  hub.id === 'aiguille-rouge-summit' ? ['Aiguille Rouge', `峰顶 ${formatMetres(SUMMIT_ELE)}`] : [hub.shortName];
 
 /** `dx` and `dy` are screen pixels that keep the badges off each other. */
 const ZONE_BADGE: Record<string, { title: string; sub: string; dx: number; dy: number }> = {
@@ -1159,6 +1254,7 @@ function ZoneBadge({ id, name, selected, onSelect }: { id: string; name: string;
 
 function HubMarker({ hub, current, labelled, onSelect }: { hub: HubPoint; current: boolean; labelled: boolean; onSelect: SelectByKeyboard }) {
   const home = hub.id === HOME_HUB;
+  const side = HUB_LABEL_SIDE[hub.id] ?? 'right';
   return (
     <button
       type="button"
@@ -1166,7 +1262,7 @@ function HubMarker({ hub, current, labelled, onSelect }: { hub: HubPoint; curren
       data-pick-id={hub.id}
       aria-label={current ? `${hub.shortName}，当前起点` : hub.shortName}
       onClick={onSelect({ kind: 'hub', id: hub.id })}
-      className={`absolute flex w-max items-center gap-0.5 rounded-paper ${HUB_LAYOUT[HUB_LABEL_SIDE[hub.id] ?? 'right']}`}
+      className={`absolute flex w-max gap-0.5 rounded-paper ${HUB_LAYOUT[side]}`}
     >
       <span className="relative grid size-7 flex-none place-items-center">
         {current && <span aria-hidden="true" className="arc-pulse absolute inset-0 rounded-full bg-pine" />}
@@ -1181,8 +1277,12 @@ function HubMarker({ hub, current, labelled, onSelect }: { hub: HubPoint; curren
         )}
       </span>
       {labelled && (
-        <span className="text-micro font-semibold" style={HALO}>
-          {hub.shortName}
+        <span className={`tnum text-micro font-semibold ${side === 'top' ? 'pr-2 text-right' : ''}`} style={HALO}>
+          {hubLines(hub).map((line) => (
+            <span key={line} className="block">
+              {line}
+            </span>
+          ))}
         </span>
       )}
     </button>
@@ -1257,11 +1357,17 @@ export function AlpineMap({
   currentHubId = null,
   gpsPosition = null,
   closedEdgeIds,
+  closedAtByEdge,
   onToggleClosedEdge,
+  onToggleClosedEdges,
   onPickOrigin,
   onPickDestination,
   onRequestGps,
   gpsStatus = 'idle',
+  gpsError = null,
+  onDismissGpsError,
+  onMapFeatureSelect,
+  selectionResetKey,
   sheetOpen = false,
   sheetPeeking = false,
   focusTarget = null,
@@ -1279,6 +1385,8 @@ export function AlpineMap({
   const routeWorldRef = useRef<SVGGElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
+  /** Starts right under the status bar, notch included. */
+  const chromeRef = useRef<HTMLDivElement>(null);
   const scaleBarRef = useRef<HTMLSpanElement>(null);
   const scaleTextRef = useRef<HTMLSpanElement>(null);
   const tappedRef = useRef<XY | null>(null);
@@ -1292,9 +1400,17 @@ export function AlpineMap({
     () => buildScene(display, geo, profile, layerMode, band, closed),
     [display, geo, profile, layerMode, band, closed],
   );
+  const closedMarks = useMemo<ClosedMark[]>(
+    () =>
+      groupClosedEdges(graph, closedEdgeIds, closedAtByEdge).flatMap(({ key, label, centerEdgeId }) => {
+        const mid = midOf(edgePoints(geo, centerEdgeId));
+        return mid ? [{ key, text: `${label} 已关`, ...mid }] : [];
+      }),
+    [graph, geo, closedEdgeIds, closedAtByEdge],
+  );
   const labels = useMemo(
-    () => buildLabels(display, geo, scene, layerMode, band),
-    [display, geo, scene, layerMode, band],
+    () => buildLabels(display, geo, scene, layerMode, band, closedMarks),
+    [display, geo, scene, layerMode, band, closedMarks],
   );
 
   const traceA = useMemo(() => traceRoute(geo, activeRoute), [geo, activeRoute]);
@@ -1314,15 +1430,6 @@ export function AlpineMap({
 
   const selectedPath =
     selection?.kind === 'piste' || selection?.kind === 'lift' ? pathOf(edgePoints(geo, selection.id)) : '';
-
-  const closedMarks = useMemo(
-    () =>
-      [...closed].flatMap((id) => {
-        const mid = midOf(geo.pistes.get(id)?.pts ?? geo.lifts.get(id)?.pts ?? []);
-        return mid ? [{ id, ...mid }] : [];
-      }),
-    [closed, geo],
-  );
 
   /* ---------- Camera wiring ---------- */
 
@@ -1368,9 +1475,23 @@ export function AlpineMap({
     camera.collectMarkers();
   });
 
+  // The card and an opened sheet never share the screen.
   useEffect(() => {
     if (sheetOpen) setSelection(null);
   }, [sheetOpen]);
+  useEffect(() => {
+    setSelection(null);
+  }, [selectionResetKey]);
+
+  const hasSelection = selection !== null;
+  const latestOnSelect = useRef(onMapFeatureSelect);
+  latestOnSelect.current = onMapFeatureSelect;
+  const reportedRef = useRef(false);
+  useEffect(() => {
+    if (reportedRef.current === hasSelection) return;
+    reportedRef.current = hasSelection;
+    latestOnSelect.current?.(hasSelection);
+  }, [hasSelection]);
 
   // Runs before the effects below, so every flight knows what is covered.
   useEffect(() => {
@@ -1382,37 +1503,60 @@ export function AlpineMap({
 
   useEffect(() => {
     if (!selection) return;
-    if (selection.kind === 'zone') {
-      const zone = display.zones.find((z) => z.id === selection.id);
-      if (zone) camera.focus(zone, Math.max(camera.cam.s, 0.95));
+    const tapped = tappedRef.current;
+    const show = () => {
+      if (camera.holding) return;
+      if (selection.kind === 'zone') {
+        const zone = display.zones.find((z) => z.id === selection.id);
+        if (zone) camera.focus(zone, Math.max(camera.cam.s, 0.95));
+        return;
+      }
+      const spot =
+        selection.kind === 'hub'
+          ? geo.hubs.find((h) => h.id === selection.id)
+          : (tapped ?? midOf(edgePoints(geo, selection.id)));
+      if (spot) camera.reveal(spot);
+    };
+    if (!tapped) {
+      show();
       return;
     }
-    const spot =
-      selection.kind === 'hub'
-        ? geo.hubs.find((h) => h.id === selection.id)
-        : (tappedRef.current ?? midOf(edgePoints(geo, selection.id)));
-    if (spot) camera.reveal(spot);
+    // The card is up at once, but the map waits: it must not slide away under a double tap.
+    const timer = window.setTimeout(show, DOUBLE_TAP_MS);
+    return () => window.clearTimeout(timer);
   }, [camera, display, geo, selection]);
 
   // Hosts may rebuild an identical route on every clock tick; the ids tell whether it changed.
   const routeKey = `${activeRoute?.edgeIds.join() ?? ''}/${secondaryRoute?.edgeIds.join() ?? ''}`;
   const latestTraces = useRef({ traceA, traceB });
   latestTraces.current = { traceA, traceB };
+  const cardOpenRef = useRef(hasSelection);
+  cardOpenRef.current = hasSelection;
+  const fittedRef = useRef('');
   useEffect(() => {
+    const fitted = `${routeKey}#${activeStepIndex}`;
+    const sameRoute = fittedRef.current === fitted;
+    fittedRef.current = fitted;
+    // A tap on a run shrinks the sheet. Flying back to the route now would take that run away again.
+    if (sameRoute && cardOpenRef.current && !sheetOpen) return;
     const { traceA: a, traceB: b } = latestTraces.current;
     const step = activeStepIndex === null ? null : (a?.steps[activeStepIndex]?.box ?? null);
     const box = step ?? joinBoxes(a?.box ?? null, b?.box ?? null);
-    if (box) camera.fly(camera.fit(box, 36, step ? 2.6 : 2));
+    if (!box) return;
+    const topPad = (chromeRef.current?.offsetTop ?? 0) + FLAG_HEIGHT;
+    camera.fly(camera.fitToRoute(box, step ? 2.6 : 2, topPad));
   }, [camera, routeKey, activeStepIndex, sheetOpen, sheetPeeking]);
 
+  // After the route effect, so an explicit target wins when both change at once. By value: hosts may
+  // rebuild the same target on every render.
+  const focusX = focusTarget?.x;
+  const focusY = focusTarget?.y;
+  const focusZoom = focusTarget?.zoom;
   const focusKey = focusTarget?.key;
-  const latestFocus = useRef(focusTarget);
-  latestFocus.current = focusTarget;
   useEffect(() => {
-    const target = latestFocus.current;
-    if (focusKey === undefined || !target) return;
-    camera.focus(target, target.zoom ?? Math.max(camera.cam.s, 1.6));
-  }, [camera, focusKey]);
+    if (focusKey === undefined || focusX === undefined || focusY === undefined) return;
+    camera.focus({ x: focusX, y: focusY }, focusZoom ?? Math.max(camera.cam.s, 1.6));
+  }, [camera, focusKey, focusX, focusY, focusZoom]);
 
   useEffect(() => {
     if (gpsStatus === 'error') wantsGpsRef.current = false;
@@ -1445,12 +1589,21 @@ export function AlpineMap({
       if (d > TAP_REACH) return;
       if (!best || d + handicap < best.score) best = { selection: candidate, score: d + handicap };
     };
+    const reach = TAP_REACH / px;
+    const near = (pts: readonly number[]) => {
+      const box = geo.boxes.get(pts);
+      return (
+        box !== undefined &&
+        p.x >= box.x0 - reach && p.x <= box.x1 + reach &&
+        p.y >= box.y0 - reach && p.y <= box.y1 + reach
+      );
+    };
     for (const h of shownHubs) offer({ kind: 'hub', id: h.id }, Math.hypot(h.x - p.x, h.y - p.y), -10);
     for (const { lift, look } of scene.lifts) {
-      offer({ kind: 'lift', id: lift.id }, distanceTo(lift.pts, p), look === 'muted' ? 4 : -2);
+      if (near(lift.pts)) offer({ kind: 'lift', id: lift.id }, distanceTo(lift.pts, p), look === 'muted' ? 4 : -2);
     }
-    for (const { piste, ghost } of scene.pistes) {
-      offer({ kind: 'piste', id: piste.id }, distanceTo(piste.pts, p), ghost ? 8 : 0);
+    for (const { piste, look } of scene.pistes) {
+      if (near(piste.pts)) offer({ kind: 'piste', id: piste.id }, distanceTo(piste.pts, p), look === 'ghost' ? 8 : 0);
     }
     const found = best as { selection: MapSelection; score: number } | null;
     if (found) return found.selection;
@@ -1465,11 +1618,18 @@ export function AlpineMap({
   };
 
   const lastTapRef = useRef({ at: 0, x: 0, y: 0 });
-  const tapTimerRef = useRef(0);
-  useEffect(() => () => window.clearTimeout(tapTimerRef.current), []);
+  /** Any tap on the map, markers included. */
+  const tappedAtRef = useRef(-Infinity);
+
+  /** The card may appear right under the finger that opened it. That same tap must not press its buttons. */
+  const guardCard = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (event.detail === 0 || performance.now() - tappedAtRef.current > DOUBLE_TAP_MS + 40) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
 
   const onTap = (x: number, y: number, target: Element | null) => {
-    window.clearTimeout(tapTimerRef.current);
+    tappedAtRef.current = performance.now();
     const marker = target?.closest<HTMLElement>('[data-pick-kind]');
     const id = marker?.dataset.pickId;
     const kind = marker?.dataset.pickKind;
@@ -1482,14 +1642,14 @@ export function AlpineMap({
     const last = lastTapRef.current;
     if (now - last.at < DOUBLE_TAP_MS + 40 && Math.hypot(x - last.x, y - last.y) < 32) {
       lastTapRef.current = { at: 0, x: 0, y: 0 };
+      // It was a double tap after all: take back the card the first tap opened.
+      select(null);
       camera.zoomTo(x, y, 2);
       return;
     }
     lastTapRef.current = { at: now, x, y };
     const at = camera.toWorld(x, y);
-    const picked = pickAt(at);
-    // Wait: the second tap of a double tap must not open a card.
-    tapTimerRef.current = window.setTimeout(() => select(picked, at), DOUBLE_TAP_MS);
+    select(pickAt(at), at);
   };
 
   /* ---------- Fingers and mouse ---------- */
@@ -1507,10 +1667,31 @@ export function AlpineMap({
     movedAt: 0,
   });
 
+  // iOS drops the end of a touch when a call, a banner or the app switcher takes over. The finger it
+  // forgot would turn every later drag into a pinch.
+  useEffect(() => {
+    const release = () => {
+      const { pointers } = gestureRef.current;
+      if (pointers.size === 0) return;
+      pointers.clear();
+      camera.holding = false;
+      camera.settle();
+    };
+    window.addEventListener('blur', release);
+    document.addEventListener('visibilitychange', release);
+    return () => {
+      window.removeEventListener('blur', release);
+      document.removeEventListener('visibilitychange', release);
+    };
+  }, [camera]);
+
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     const g = gestureRef.current;
+    // A third touch is a glove or melting snow. The first two keep the map.
+    if (g.pointers.size >= 2) return;
     camera.stop();
+    camera.holding = true;
     event.currentTarget.setPointerCapture(event.pointerId);
     if (g.pointers.size === 0) {
       const { left, top } = event.currentTarget.getBoundingClientRect();
@@ -1568,15 +1749,25 @@ export function AlpineMap({
 
   const onPointerEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
     const g = gestureRef.current;
-    if (!g.pointers.delete(event.pointerId) || g.pointers.size > 0) return;
-    const cancelled = event.type === 'pointercancel';
+    // A normal pointerup is followed by lostpointercapture, which finds nothing left to delete.
+    if (!g.pointers.delete(event.pointerId)) return;
+    if (g.pointers.size > 0) {
+      // From pinch to one finger: forget the speed of the pinch, and never read the rest as a tap.
+      g.moved = true;
+      g.movedAt = event.timeStamp;
+      g.vx = 0;
+      g.vy = 0;
+      return;
+    }
+    camera.holding = false;
+    const cancelled = event.type !== 'pointerup';
     if (!g.moved && !g.multi && !cancelled) {
       camera.settle();
       if (event.timeStamp - g.startedAt < 600) onTap(g.start.x, g.start.y, g.target);
       return;
     }
     const resting = event.timeStamp - g.movedAt > 70;
-    if (g.multi || cancelled || resting) camera.settle();
+    if (cancelled || resting) camera.settle();
     else camera.fling(g.vx, g.vy);
   };
 
@@ -1606,7 +1797,18 @@ export function AlpineMap({
     viewRef.current?.focus({ preventScroll: true });
   };
 
+  // Hidden here as well, because the host may not clear its error, and being off the map is not one.
+  const [gpsNoteHidden, setGpsNoteHidden] = useState(false);
+  useEffect(() => {
+    if (gpsStatus === 'locating' || gpsError) setGpsNoteHidden(false);
+  }, [gpsStatus, gpsError]);
+  const dismissGpsNote = () => {
+    setGpsNoteHidden(true);
+    onDismissGpsError?.();
+  };
+
   const locate = () => {
+    setGpsNoteHidden(false);
     if (gpsXY && gpsOnSheet) camera.focus(gpsXY, Math.max(camera.cam.s, 1.5));
     else wantsGpsRef.current = true;
     onRequestGps();
@@ -1630,15 +1832,16 @@ export function AlpineMap({
     });
 
   const gpsMessage =
-    gpsStatus === 'error'
+    gpsError ??
+    (gpsStatus === 'error'
       ? '没拿到位置。在图上点一个地方，也能从那里出发。'
       : gpsXY && !gpsOnSheet
         ? '你现在不在这张地图的范围里。'
-        : null;
+        : null);
 
   const layers: { mode: MapLayerMode; label: string }[] = [
     { mode: 'zones', label: '整座山' },
-    { mode: 'safe', label: CEILING_LABEL[profile.maxGrade] },
+    { mode: 'safe', label: '我能滑的' },
     { mode: 'all', label: '全部' },
   ];
 
@@ -1651,8 +1854,6 @@ export function AlpineMap({
         closeCard();
       }}
     >
-      <style>{MAP_CSS}</style>
-
       <div
         ref={viewRef}
         role="group"
@@ -1664,6 +1865,10 @@ export function AlpineMap({
         onPointerMove={onPointerMove}
         onPointerUp={onPointerEnd}
         onPointerCancel={onPointerEnd}
+        onLostPointerCapture={(event) => {
+          // A marker can lose its own capture to the map; that finger is still down.
+          if (event.target === event.currentTarget) onPointerEnd(event);
+        }}
         onKeyDown={onMapKeyDown}
       >
         <div ref={stageRef} className="absolute inset-0 origin-top-left will-change-transform">
@@ -1672,6 +1877,7 @@ export function AlpineMap({
               <Terrain uid={uid} />
               <PisteLines scene={scene} band={band} />
               <LiftLines scene={scene} band={band} />
+              <ClosedLines scene={scene} band={band} />
               {layerMode === 'zones' && (
                 <g fill="none" strokeLinejoin="round">
                   <path {...FIXED} d={RIDGE_PATH} className="stroke-parchment" strokeWidth={5} opacity={0.8} />
@@ -1683,8 +1889,8 @@ export function AlpineMap({
             </g>
           </svg>
 
-          {/* On its own layer: the moving dashes must not repaint the mountain. */}
-          <svg ref={routeSvgRef} aria-hidden="true" className="absolute max-w-none will-change-transform">
+          {/* No layer of its own: the stage has one, and a second of this size costs a phone about 47 MB. */}
+          <svg ref={routeSvgRef} aria-hidden="true" className="absolute max-w-none">
             <g ref={routeWorldRef}>
               {selectedPath && (
                 <g fill="none" strokeLinecap="round" strokeLinejoin="round">
@@ -1747,12 +1953,22 @@ export function AlpineMap({
               </Marker>
             ))}
 
-          {closedMarks.map(({ id, x, y }) => (
-            <Marker key={id} x={x} y={y} z={20}>
-              <span className="pointer-events-none absolute flex h-6 w-max -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-paper border border-ink bg-surface px-1.5 text-micro font-semibold">
-                <WarningTriangleIcon size={14} title="已关" />
-                {band > 0 && <span aria-hidden="true">已关</span>}
-              </span>
+          {closedMarks.map(({ key, text, x, y }) => (
+            <Marker key={key} x={x} y={y} z={20}>
+              {band === 0 ? (
+                <span
+                  role="img"
+                  aria-label={text}
+                  className="pointer-events-none absolute grid size-4 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-white bg-ink text-white"
+                >
+                  <CloseIcon size={10} />
+                </span>
+              ) : (
+                <span className="pointer-events-none absolute flex h-6 w-max -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-paper border border-ink bg-surface px-1.5 text-micro font-semibold">
+                  <CloseIcon size={12} className="flex-none" />
+                  {text}
+                </span>
+              )}
             </Marker>
           ))}
 
@@ -1773,17 +1989,17 @@ export function AlpineMap({
 
           {traceB?.start && !startsTogether && (
             <Marker {...traceB.start} z={34}>
-              <FlagPin squad="b">B 队</FlagPin>
+              <FlagPin squad="b">B 组</FlagPin>
             </Marker>
           )}
           {traceA?.start && (
             <Marker {...traceA.start} z={35}>
-              <FlagPin squad="a">{twoSquads ? (startsTogether ? 'A 队和 B 队' : 'A 队') : '起点'}</FlagPin>
+              <FlagPin squad="a">{twoSquads ? (startsTogether ? 'A 组 · B 组' : 'A 组') : '起点'}</FlagPin>
             </Marker>
           )}
           {traceB?.end && !endsTogether && (
             <Marker {...traceB.end} z={36}>
-              <FlagPin squad="b">{twoSquads ? 'B 队终点' : '终点'}</FlagPin>
+              <FlagPin squad="b">{twoSquads ? 'B 组终点' : '终点'}</FlagPin>
             </Marker>
           )}
           {traceA?.end && (
@@ -1832,6 +2048,7 @@ export function AlpineMap({
 
       {/* Controls ride on top of the card, so the two can never overlap. */}
       <div
+        ref={chromeRef}
         className="pointer-events-none absolute inset-x-0 flex flex-col justify-end gap-2 px-2.5 pb-2.5"
         style={{
           top: 'calc(3.5rem + env(safe-area-inset-top, 0px))',
@@ -1839,17 +2056,25 @@ export function AlpineMap({
         }}
       >
         <div role="status" className="flex-none">
-          {gpsMessage && !selection && (
-            <p className="paper-card flex w-fit items-center gap-2 px-3 py-2 text-label">
-              <WarningTriangleIcon size={18} className="flex-none" />
-              {gpsMessage}
-            </p>
+          {gpsMessage && !gpsNoteHidden && !selection && (
+            <div className="paper-card pointer-events-auto flex w-fit items-center pl-3 text-label">
+              <p className="min-w-0 py-2">{gpsMessage}</p>
+              <button
+                type="button"
+                onClick={dismissGpsNote}
+                aria-label="关闭提示"
+                className="press grid size-12 flex-none place-items-center rounded-paper active:bg-sunken"
+              >
+                <CloseIcon size={18} />
+              </button>
+            </div>
           )}
         </div>
 
         {/* Hidden, not removed: the camera keeps writing to the scale bar. */}
         <div className={`flex-none items-end justify-between gap-2 ${sheetOpen && selection ? 'hidden' : 'flex'}`}>
-          <div className="flex min-w-0 flex-col items-start gap-1.5">
+          {/* Over an open sheet the strip of map is short, and a route may start in this very corner. */}
+          <div className={`min-w-0 flex-col items-start gap-1.5 ${sheetOpen ? 'hidden' : 'flex'}`}>
             <div
               role="group"
               aria-label="地图显示什么"
@@ -1875,11 +2100,11 @@ export function AlpineMap({
                 <span ref={scaleBarRef} className="block h-1.5 border-x-2 border-b-2 border-ink" />
                 <span ref={scaleTextRef} />
               </span>
-              <span>© OSM · DEM</span>
+              <span>© OpenStreetMap</span>
             </p>
           </div>
 
-          <div className="pointer-events-auto flex flex-none flex-col overflow-hidden rounded-paper border border-line-strong bg-surface shadow-paper">
+          <div className="pointer-events-auto ml-auto flex flex-none flex-col overflow-hidden rounded-paper border border-line-strong bg-surface shadow-paper">
             <MapButton
               label={gpsStatus === 'locating' ? '正在定位' : '定位，看看我在哪'}
               busy={gpsStatus === 'locating'}
@@ -1907,7 +2132,7 @@ export function AlpineMap({
         </div>
 
         {selection && (
-          <div ref={cardRef} className="flex min-h-0 flex-col">
+          <div ref={cardRef} className="flex min-h-0 flex-col" onClickCapture={guardCard}>
             <FeatureDrawerCard
               key={`${selection.kind}-${selection.id}`}
               selection={selection}
@@ -1915,7 +2140,9 @@ export function AlpineMap({
               graph={graph}
               profile={profile}
               closedEdgeIds={closedEdgeIds}
+              closedAtByEdge={closedAtByEdge}
               onToggleClosedEdge={onToggleClosedEdge}
+              onToggleClosedEdges={onToggleClosedEdges}
               onPickOrigin={(id, label) => {
                 closeCard();
                 onPickOrigin(id, label);

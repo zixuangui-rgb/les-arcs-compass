@@ -4,9 +4,11 @@
  */
 import { useEffect, useMemo, useRef } from 'react';
 import type { ReactNode } from 'react';
+import { closureIdsForEdge, facilityOf as facility } from '@/engine/closures';
 import { planningClose, toClock } from '@/engine/router';
 import type { JunctionAlert, PisteGrade, RouteResult, RouteStep, SkiEdge, SkiGraph } from '@/engine/types';
 import {
+  ChevronIcon,
   ChevronRightIcon,
   LiftTypeIcon,
   NavetteBusIcon,
@@ -16,36 +18,51 @@ import {
   WalkIcon,
   WarningTriangleIcon,
 } from '@/components/icons/AlpineIcons';
+import type { SheetSize } from '@/components/shell/MobileShell';
 import type { SkiProfile } from '@/components/shell/ProfileSheet';
-import { LIFT_WORD, clusterRuns, formatEle } from './LocationPicker';
+import { LIFT_WORD, formatEle } from './LocationPicker';
 import type { PlacePick } from './LocationPicker';
 
 /* ------------------------------------------------------------------ */
 /* Closures                                                            */
 /* ------------------------------------------------------------------ */
 
-/** Both directions of a lift share the part before `~`; the router closes them together. */
-const facility = (edgeId: string) => edgeId.split('~')[0]!;
-
 /**
- * Everything one "closed" sign covers: a lift, or all pieces of the run with that name. Closing a single
- * OSM fragment would send people around it and straight back onto the same closed run.
+ * Everything the sign at this step covers: the whole lift, or the whole run with that name. A step can also
+ * hold short connecting pieces of other runs, which that sign does not close.
  */
 export function closureIdsFor(graph: SkiGraph, step: RouteStep): string[] {
+  if (step.kind !== 'lift' && step.kind !== 'piste') return [];
   const onStep = new Set(step.edgeIds);
-  if (step.kind === 'lift') {
-    return [...new Set(graph.edges.filter((e) => e.kind === 'lift' && onStep.has(e.id)).map((e) => facility(e.id)))];
-  }
-  if (step.kind !== 'piste') return [];
-  const pieces = graph.edges.filter((e) => e.kind === 'piste' && onStep.has(e.id));
-  const signed = pieces.filter((e) => e.name === step.name && e.grade === step.grade);
-  if (step.name === null || signed.length === 0) return pieces.map((e) => e.id);
-  const nodes = new Map(graph.nodes.map((n) => [n.id, n]));
-  const namesakes = graph.edges.filter((e) => e.kind === 'piste' && e.name === step.name && e.grade === step.grade);
-  return clusterRuns(namesakes, nodes)
-    .filter((run) => run.some((e) => onStep.has(e.id)))
-    .flat()
-    .map((e) => e.id);
+  const pieces = graph.edges.filter((e) => e.kind === step.kind && onStep.has(e.id));
+  const signed = pieces.filter((e) => step.name !== null && e.name === step.name && (step.kind === 'lift' || e.grade === step.grade));
+  return [...new Set((signed.length > 0 ? signed : pieces).flatMap((e) => closureIdsForEdge(graph, e.id)))];
+}
+
+/** What one tap has just closed. Exactly the ids it added, so that undoing never opens anything else. */
+export interface ClosureReceipt {
+  name: string;
+  edgeIds: string[];
+}
+
+/** Stays in sight while the list scrolls: a wrong tap would otherwise close a run for the whole day. */
+export function ClosureReceiptBar({ receipt, onUndo }: { receipt: ClosureReceipt; onUndo: () => void }) {
+  return (
+    <div
+      role="status"
+      className="sticky top-0 z-10 flex min-h-12 items-center gap-2 rounded-paper border border-ink bg-surface pl-3 shadow-paper"
+    >
+      <p className="min-w-0 flex-1 py-1 text-label">已标记 {receipt.name} 关闭，路线已重算</p>
+      <button
+        type="button"
+        onClick={onUndo}
+        aria-label={`撤销，${receipt.name} 没有关`}
+        className="press h-12 flex-none rounded-paper px-4 text-label font-semibold underline underline-offset-4 active:bg-sunken"
+      >
+        撤销
+      </button>
+    </div>
+  );
 }
 
 /* ------------------------------------------------------------------ */
@@ -87,21 +104,25 @@ function signWord(step: RouteStep): string | null {
   return step.kind === 'navette' ? 'Navette gratuite' : null;
 }
 
-function factsOf(step: RouteStep): string {
-  const time = `约 ${step.minutes} 分`;
+/** Everything but the time, which one step at a time gets in large figures. */
+function factsOf(step: RouteStep): string[] {
   switch (step.kind) {
     case 'lift':
-      return `${step.dropM < 0 ? '上升' : '下降'} ${Math.abs(step.dropM)} m · ${time}，含排队`;
+      return [`${step.dropM < 0 ? '上升' : '下降'} ${Math.abs(step.dropM)} m`];
     case 'navette':
-      return `${time}，含等车`;
+      return [];
     case 'walk':
-      return [formatDistance(step.lengthM), step.climbM > 0 ? `上坡 ${step.climbM} m` : null, time].filter(Boolean).join(' · ');
+      return [formatDistance(step.lengthM), ...(step.climbM > 0 ? [`上坡 ${step.climbM} m`] : [])];
     case 'piste':
-      return [formatDistance(step.lengthM), step.dropM >= 5 ? `落差 ${step.dropM} m` : '基本是平的', time, step.mogul ? '有雪包' : null]
-        .filter(Boolean)
-        .join(' · ');
+      return [
+        formatDistance(step.lengthM),
+        step.dropM >= 5 ? `落差 ${step.dropM} m` : '基本是平的',
+        ...(step.mogul ? ['有雪包'] : []),
+      ];
   }
 }
+
+const waitWord = (step: RouteStep): string => (step.kind === 'lift' ? '，含排队' : step.kind === 'navette' ? '，含等车' : '');
 
 function lastRide(step: RouteStep, edges: ReadonlyMap<string, SkiEdge>): string | null {
   if (step.kind !== 'lift') return null;
@@ -133,17 +154,25 @@ export interface RouteBriefViewProps {
   graph: SkiGraph;
   /** null = the whole list, otherwise one step at a time. */
   activeStepIndex: number | null;
+  /** Just looking. The plan keeps following the clock. */
   onSelectStep: (idx: number | null) => void;
+  /** Going along the route step by step: the host holds the departure time. */
+  onStepThrough: (idx: number) => void;
   closedEdgeIds: string[];
-  /**
-   * Called once per edge, several times in one tap when a run consists of several pieces.
-   * The host must update from the previous state: `setClosed((ids) => ...)`.
-   */
-  onToggleClosedEdge: (edgeId: string) => void;
+  /** The whole run or lift, in one call. */
+  onToggleClosedEdges: (edgeIds: string[]) => void;
+  /** The host shows the receipt: this view is gone when the closure leaves no route at all. */
+  onMarkedClosed?: (receipt: ClosureReceipt) => void;
   profile: SkiProfile;
   ceilingRaisedNotice?: string | null;
   /** One summary line, no altitude strip. */
   compactHeader?: boolean;
+  /** At `peek` a step shrinks to one line, so the map stays in view. */
+  sheetSize?: SheetSize;
+  /** Next to the total time, e.g. the demo tag. */
+  tag?: ReactNode;
+  /** The host has 一段一段看 pinned under the sheet. */
+  stepButtonInFooter?: boolean;
   /** Make room and show this step on the map. Without it the button is left out. */
   onShowStepOnMap?: (idx: number) => void;
   /** "I am at the start of this step": plan again from there. */
@@ -155,11 +184,16 @@ export function RouteBriefView({
   graph,
   activeStepIndex,
   onSelectStep,
+  onStepThrough,
   closedEdgeIds,
-  onToggleClosedEdge,
+  onToggleClosedEdges,
+  onMarkedClosed,
   profile,
   ceilingRaisedNotice = null,
   compactHeader = false,
+  sheetSize = 'half',
+  tag,
+  stepButtonInFooter = false,
   onShowStepOnMap,
   onStartFromStep,
 }: RouteBriefViewProps) {
@@ -173,10 +207,19 @@ export function RouteBriefView({
 
   const markClosed = (step: RouteStep) => {
     const already = new Set(closedEdgeIds.map(facility));
+    const ids = closureIdsFor(graph, step).filter((id) => !already.has(facility(id)));
+    if (ids.length === 0) return;
     // Step numbers mean something else on the new route.
     if (index !== null) onSelectStep(null);
-    for (const id of closureIdsFor(graph, step)) if (!already.has(facility(id))) onToggleClosedEdge(id);
+    onToggleClosedEdges(ids);
+    onMarkedClosed?.({ name: step.name ?? '这一段', edgeIds: ids });
   };
+
+  if (active && index !== null && sheetSize === 'peek') {
+    return (
+      <StepperBar step={active} index={index} count={steps.length} onStep={onStepThrough} onShowAll={() => onSelectStep(null)} />
+    );
+  }
 
   if (active && index !== null) {
     const first = edges.get(active.edgeIds[0] ?? '');
@@ -188,7 +231,8 @@ export function RouteBriefView({
         range={route.minutesRange}
         snowboard={snowboard}
         lastRideText={lastRide(active, edges)}
-        onSelectStep={onSelectStep}
+        onStep={onStepThrough}
+        onShowAll={() => onSelectStep(null)}
         onMarkClosed={() => markClosed(active)}
         onShowOnMap={onShowStepOnMap && (() => onShowStepOnMap(index))}
         onStartHere={
@@ -202,7 +246,7 @@ export function RouteBriefView({
 
   return (
     <div>
-      <Summary route={route} />
+      <Summary route={route} tag={tag} />
       {!compactHeader && <AltitudeStrip route={route} />}
 
       <div className="mt-3 flex flex-col gap-2 empty:hidden">
@@ -231,7 +275,9 @@ export function RouteBriefView({
                   <StepTitle step={step} />
                 </span>
                 <SignWord step={step} />
-                <span className="tnum block text-label">{factsOf(step)}</span>
+                <span className="tnum block text-label">
+                  {[...factsOf(step), `约 ${step.minutes} 分${waitWord(step)}`].join(' · ')}
+                </span>
               </span>
               <ChevronRightIcon size={18} className="mt-1 flex-none text-granite" />
             </button>
@@ -243,29 +289,70 @@ export function RouteBriefView({
         ))}
       </ol>
 
-      {steps.length > 1 && (
-        <button
-          type="button"
-          onClick={() => onSelectStep(0)}
-          className="press mt-4 h-14 w-full rounded-paper bg-ink text-title font-semibold text-white"
-        >
-          一段一段看
-        </button>
+      {steps.length > 1 && !stepButtonInFooter && (
+        <div className="mt-4">
+          <StepThroughButton onClick={() => onStepThrough(0)} />
+        </div>
       )}
     </div>
   );
 }
 
+/** The main action of a route, here or in the footer of the sheet. */
+export function StepThroughButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="press h-14 w-full rounded-paper bg-ink text-title font-semibold text-white">
+      一段一段看
+    </button>
+  );
+}
+
 /* ---------- One step at a time ---------- */
 
-interface StepFocusProps {
+interface StepperBarProps {
   step: RouteStep;
   index: number;
   count: number;
+  onStep: (idx: number) => void;
+  onShowAll: () => void;
+}
+
+/** One line for the chairlift: flip through the steps with a glove, watch the map follow. */
+function StepperBar({ step, index, count, onStep, onShowAll }: StepperBarProps) {
+  const arrow =
+    'press grid size-12 flex-none place-items-center rounded-paper border border-line-strong bg-surface active:bg-sunken disabled:border-line disabled:text-granite';
+  return (
+    <div className="flex items-center gap-2" role="group" aria-label="一段一段看">
+      <button type="button" disabled={index === 0} onClick={() => onStep(index - 1)} aria-label="上一段" className={arrow}>
+        <ChevronIcon direction="right" size={22} className="rotate-180" />
+      </button>
+      <p aria-live="polite" className="min-w-0 flex-1 truncate text-center text-body font-semibold">
+        <span className="tnum">
+          <span className="sr-only">第 </span>
+          {index + 1}/{count}
+          <span className="sr-only"> 段</span>
+        </span>
+        {' · '}
+        <StepTitle step={step} />
+      </p>
+      <button type="button" disabled={index === count - 1} onClick={() => onStep(index + 1)} aria-label="下一段" className={arrow}>
+        <ChevronIcon direction="right" size={22} />
+      </button>
+      <button
+        type="button"
+        onClick={onShowAll}
+        className="press h-12 flex-none rounded-paper px-1 text-label font-semibold underline underline-offset-4 active:bg-sunken"
+      >
+        全程
+      </button>
+    </div>
+  );
+}
+
+interface StepFocusProps extends StepperBarProps {
   range: [number, number];
   snowboard: boolean;
   lastRideText: string | null;
-  onSelectStep: (idx: number | null) => void;
   onMarkClosed: () => void;
   onShowOnMap?: () => void;
   onStartHere?: () => void;
@@ -278,7 +365,8 @@ function StepFocus({
   range,
   snowboard,
   lastRideText,
-  onSelectStep,
+  onStep,
+  onShowAll,
   onMarkClosed,
   onShowOnMap,
   onStartHere,
@@ -300,7 +388,7 @@ function StepFocus({
         </p>
         <button
           type="button"
-          onClick={() => onSelectStep(null)}
+          onClick={onShowAll}
           className="press h-12 flex-none rounded-paper px-3 text-label font-semibold underline underline-offset-4 active:bg-sunken"
         >
           看全程
@@ -315,7 +403,10 @@ function StepFocus({
               <StepTitle step={step} />
             </p>
             <SignWord step={step} />
-            <p className="tnum mt-1 text-body">{factsOf(step)}</p>
+            <p className="tnum mt-1 text-body">
+              约 <span className="text-clock font-semibold">{step.minutes}</span> 分{waitWord(step)}
+            </p>
+            {factsOf(step).length > 0 && <p className="tnum text-body">{factsOf(step).join(' · ')}</p>}
             {step.toName && step.kind !== 'navette' && step.kind !== 'walk' && <p className="text-body">到 {step.toName}</p>}
           </div>
         </div>
@@ -324,11 +415,11 @@ function StepFocus({
 
       {count > 1 && (
         <div className="mt-3 grid grid-cols-2 gap-2">
-          <button type="button" disabled={index === 0} onClick={() => onSelectStep(index - 1)} className={stepButton}>
-            上一处
+          <button type="button" disabled={index === 0} onClick={() => onStep(index - 1)} className={stepButton}>
+            上一段
           </button>
-          <button type="button" disabled={index === count - 1} onClick={() => onSelectStep(index + 1)} className={stepButton}>
-            下一处
+          <button type="button" disabled={index === count - 1} onClick={() => onStep(index + 1)} className={stepButton}>
+            下一段
           </button>
         </div>
       )}
@@ -387,8 +478,13 @@ function ClosedButton({ step, onClick }: { step: RouteStep; onClick: () => void 
   );
 }
 
-/** Ink, icon, plain words. No colour of its own. */
+/** Good to know, nobody gets hurt. */
 export function Notice({ children }: { children: ReactNode }) {
+  return <p className="tnum text-label">{children}</p>;
+}
+
+/** The triangle is only for what can hurt or strand someone. When everything warns, nothing does. */
+export function Hazard({ children }: { children: ReactNode }) {
   return (
     <p className="tnum flex items-start gap-2 text-label">
       <WarningTriangleIcon size={18} className="mt-px flex-none" />
@@ -397,7 +493,7 @@ export function Notice({ children }: { children: ReactNode }) {
   );
 }
 
-function Summary({ route }: { route: RouteResult }) {
+function Summary({ route, tag }: { route: RouteResult; tag?: ReactNode }) {
   const facts = [
     route.liftCount > 0 ? `缆车 ${route.liftCount} 部` : '不坐缆车',
     route.pisteM > 0 ? `滑 ${formatDistance(route.pisteM)}` : '不用滑',
@@ -406,7 +502,10 @@ function Summary({ route }: { route: RouteResult }) {
   ].filter(Boolean);
   return (
     <div>
-      <p className="tnum text-display font-semibold">{formatRange(route.minutesRange)}</p>
+      <p className="tnum flex flex-wrap items-center gap-2 text-clock font-semibold">
+        {formatRange(route.minutesRange)}
+        {tag}
+      </p>
       <p className="tnum text-body">{facts.join(' · ')}</p>
       {route.hardestGrade && (
         <p className="mt-1 flex items-center gap-1.5 text-label">
@@ -462,7 +561,7 @@ function StepWarnings({
       {junctions.map((j) => (
         <div key={`${j.atM}/${j.name}/${j.grade}`} className="rounded-paper border border-line-strong p-2">
           <p className="tnum flex flex-wrap items-center gap-x-1.5 text-label font-semibold">
-            <WarningTriangleIcon size={18} className="flex-none" />
+            {j.reason !== 'harder' && <WarningTriangleIcon size={18} className="flex-none" />}
             {junctionPlace(j, step)}
             <PisteBadge grade={j.grade} size={18} decorative className="flex-none" />
             <span>
@@ -474,7 +573,7 @@ function StepWarnings({
       ))}
       {rest > 0 && <p className="tnum text-label">这段还有 {rest} 个岔口，点开这一段看全。</p>}
       {step.hazards.map((h) => (
-        <Notice key={h}>{h}</Notice>
+        <Hazard key={h}>{h}</Hazard>
       ))}
       {flat && <Notice>{step.flat === 'yes' ? '这段有平路，单板要准备单脚蹬。' : '这段可能有平路，多长没有可靠数据。'}</Notice>}
     </div>

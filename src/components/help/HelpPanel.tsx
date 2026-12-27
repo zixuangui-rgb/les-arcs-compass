@@ -2,9 +2,10 @@
  * Help tab. Three facts first, each one tap away from an action; reading matter
  * stays folded underneath. Always on real mountain time, never on demo time.
  */
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { GpsMatchResult, PisteGrade } from '@/engine/types';
+import type { CuratedInfo, GpsMatchResult, PisteGrade } from '@/engine/types';
+import type { GpsFix, GpsStatus } from '@/hooks/useResortState';
 import {
   CableCarIcon,
   ChevronIcon,
@@ -16,28 +17,36 @@ import {
   PisteBadge,
   RescueCrossIcon,
   RouteIcon,
+  ShareIcon,
   UcpaChaletIcon,
   WarningTriangleIcon,
 } from '@/components/icons/AlpineIcons';
+import { copyText } from '@/components/meetup/MeetupCardModal';
 import { formatClock, useMountainClock } from '@/components/shell/MobileShell';
 import {
   accuracyLabel,
   describeNearby,
+  fixAge,
   formatCoordinates,
   FrenchCardOverlay,
+  gpsFailure,
+  nationalPhone,
+  telHref,
 } from './FrenchCardOverlay';
-import type { FrenchCard, GpsPosition } from './FrenchCardOverlay';
+import type { FrenchCard } from './FrenchCardOverlay';
 
 /* ------------------------------------------------------------------ */
 /* Content                                                             */
 /* ------------------------------------------------------------------ */
 
-/** \u00a0 keeps the phone number and French punctuation from breaking apart. */
-const FRENCH_CARDS = {
+type FrenchCardId = 'injured' | 'stuck' | 'lost' | 'download';
+
+/** Phone numbers come from the curated data only. \u00a0 keeps French punctuation from breaking apart. */
+export const frenchCards = ({ pisteRescuePhone }: CuratedInfo): Record<FrenchCardId, FrenchCard> => ({
   injured: {
     title: '有人受伤',
-    fr: 'Bonjour, mon ami(e) est blessé(e). Pouvez-vous appeler les secours sur pistes au 04\u00a079\u00a007\u00a085\u00a066\u00a0?',
-    zh: '您好，我的朋友受伤了。能帮忙打 04\u00a079\u00a007\u00a085\u00a066 叫雪道救援吗？',
+    fr: `Bonjour, mon ami(e) est blessé(e). Pouvez-vous appeler les secours sur pistes au ${nationalPhone(pisteRescuePhone)}\u00a0?`,
+    zh: `您好，我的朋友受伤了。能帮忙打 ${nationalPhone(pisteRescuePhone)} 叫雪道救援吗？`,
     withLocation: true,
   },
   stuck: {
@@ -58,9 +67,8 @@ const FRENCH_CARDS = {
     zh: '您好，不滑雪的话，可以坐缆车下来吗？',
     withLocation: false,
   },
-} satisfies Record<string, FrenchCard>;
+});
 
-type FrenchCardId = keyof typeof FRENCH_CARDS;
 type TriageId = 'injured' | 'stuck' | 'lost';
 
 const GRADES: { grade: PisteGrade; fr: string; zh: string }[] = [
@@ -82,10 +90,19 @@ const WEEK: { day: string; plan: string }[] = [
 /* Panel                                                               */
 /* ------------------------------------------------------------------ */
 
-export interface HelpPanelProps {
-  gpsMatch?: GpsMatchResult | null;
-  gpsPosition?: GpsPosition | null;
+interface LocationProps {
+  /** The last position ever taken, however old. */
+  lastFix: GpsFix | null;
+  /** What was near it. */
+  lastMatch: GpsMatchResult | null;
+  gpsStatus: GpsStatus;
+  gpsError: string | null;
   onRequestGps: () => void;
+}
+
+export interface HelpPanelProps extends LocationProps {
+  /** display.info: the only source of phone numbers. */
+  info: CuratedInfo;
   /** Straight to the way back to UCPA. */
   onOpenReturnHome: () => void;
   /** The sightseeing route to the Aiguille Rouge. */
@@ -93,29 +110,72 @@ export interface HelpPanelProps {
 }
 
 export function HelpPanel({
-  gpsMatch = null,
-  gpsPosition = null,
+  info,
+  lastFix,
+  lastMatch,
+  gpsStatus,
+  gpsError,
   onRequestGps,
   onOpenReturnHome,
   onOpenSummitRoute,
 }: HelpPanelProps) {
   const id = useId();
+  const cards = useMemo(() => frenchCards(info), [info]);
   // Safety rule: null, always. A demo time must never reach this page.
+  // It also renders once a minute, which keeps the age of the position honest.
   const clock = useMountainClock(null);
   const [open, setOpen] = useState<TriageId | null>(null);
   const [cardId, setCardId] = useState<FrenchCardId | null>(null);
   const closeCard = useCallback(() => setCardId(null), []);
 
+  const askedOnce = useRef(false);
   const triage = (triageId: TriageId) => ({
     open: open === triageId,
-    onToggle: () => setOpen((current) => (current === triageId ? null : triageId)),
+    onToggle: () => {
+      const opening = open !== triageId;
+      setOpen(opening ? triageId : null);
+      // Nobody should have to look for a second button while a friend lies in the snow.
+      if (opening && triageId === 'injured' && !askedOnce.current) {
+        askedOnce.current = true;
+        if (gpsStatus !== 'locating') onRequestGps();
+      }
+    },
   });
-  const location = (
-    <LocationNote gpsMatch={gpsMatch} gpsPosition={gpsPosition} onRequestGps={onRequestGps} />
-  );
+  const gps: LocationProps = { lastFix, lastMatch, gpsStatus, gpsError, onRequestGps };
+  const location = <LocationNote {...gps} />;
 
   return (
     <div className="flex flex-col gap-7 pb-4">
+      <section aria-label="直接拨号">
+        <div className="grid grid-cols-[1fr_auto] gap-2">
+          <a
+            href={telHref(info.pisteRescuePhone)}
+            className="press flex min-h-16 items-center gap-2.5 rounded-paper bg-ink px-3 py-2 text-white no-underline"
+          >
+            <PhoneIcon size={24} className="flex-none" />
+            <span className="min-w-0">
+              <span className="sr-only">拨打 </span>
+              <span className="block text-title font-semibold">雪道救援</span>
+              <span className="tnum block text-label whitespace-nowrap">{nationalPhone(info.pisteRescuePhone)}</span>
+            </span>
+          </a>
+          <a
+            href={telHref(info.emergencyPhone)}
+            className="press flex min-h-16 items-center gap-2.5 rounded-paper border-2 border-ink bg-surface px-3 py-2 text-ink no-underline active:bg-sunken"
+          >
+            <PhoneIcon size={24} className="flex-none" />
+            <span>
+              <span className="sr-only">拨打 </span>
+              <span className="tnum block text-title font-semibold">{info.emergencyPhone}</span>
+              <span className="block text-label whitespace-nowrap">欧洲急救</span>
+            </span>
+          </a>
+        </div>
+        <p className="mt-2 text-label font-semibold">
+          本工具完全离线运行，不会自动替你通知救援，请直接拨打电话或向旁人出示法语卡。
+        </p>
+      </section>
+
       <section aria-labelledby={`${id}-now`}>
         <h3 id={`${id}-now`} className="text-title font-semibold">
           先停在雪道边。现在是哪种情况？
@@ -124,8 +184,7 @@ export function HelpPanel({
         <div className="mt-3 flex flex-col gap-2">
           <TriageCard title="有人受伤" Icon={RescueCrossIcon} {...triage('injured')}>
             <CallButton
-              href="tel:+33479078566"
-              number="+33 4 79 07 85 66"
+              phone={info.pisteRescuePhone}
               label={
                 <>
                   Les Arcs 雪道救援 <span lang="fr">Secours sur Pistes</span>
@@ -133,9 +192,9 @@ export function HelpPanel({
               }
               primary
             />
-            <CallButton href="tel:112" number="112" label="欧洲急救，免费" />
-            <p className="text-label">
-              没有 SIM 卡的手机不一定能拨通 112。打不出去，就马上借旁边人的手机。
+            <CallButton phone={info.emergencyPhone} label="欧洲急救，免费" />
+            <p className="tnum text-label">
+              没有 SIM 卡的手机不一定能拨通 {info.emergencyPhone}。打不出去，就马上借旁边人的手机。
             </p>
             {location}
             <p className="text-body">
@@ -156,11 +215,7 @@ export function HelpPanel({
             <ShowCardButton primary onClick={() => setCardId('stuck')}>
               给路过的人看法语卡
             </ShowCardButton>
-            <CallButton
-              href="tel:+33479078566"
-              number="+33 4 79 07 85 66"
-              label="附近没人，就打给雪道救援"
-            />
+            <CallButton phone={info.pisteRescuePhone} label="附近没人，就打给雪道救援" />
             {location}
           </TriageCard>
 
@@ -207,12 +262,7 @@ export function HelpPanel({
       </section>
 
       {cardId && (
-        <FrenchCardOverlay
-          card={FRENCH_CARDS[cardId]}
-          gpsPosition={gpsPosition}
-          gpsMatch={gpsMatch}
-          onClose={closeCard}
-        />
+        <FrenchCardOverlay card={cards[cardId]} {...gps} onClose={closeCard} />
       )}
     </div>
   );
@@ -267,19 +317,17 @@ function TriageCard({ title, Icon, open, onToggle, children }: TriageCardProps) 
 }
 
 function CallButton({
-  href,
-  number,
+  phone,
   label,
   primary = false,
 }: {
-  href: string;
-  number: string;
+  phone: string;
   label: ReactNode;
   primary?: boolean;
 }) {
   return (
     <a
-      href={href}
+      href={telHref(phone)}
       className={`press flex min-h-14 items-center gap-3 rounded-paper border-2 border-ink px-4 py-2 no-underline ${
         primary ? 'bg-ink text-white' : 'bg-surface text-ink active:bg-sunken'
       }`}
@@ -287,7 +335,7 @@ function CallButton({
       <PhoneIcon size={26} className="flex-none" />
       <span className="min-w-0">
         <span className="sr-only">拨打 </span>
-        <span className="tnum block text-display font-semibold whitespace-nowrap">{number}</span>
+        <span className="tnum block text-display font-semibold whitespace-nowrap">{phone.replace('(0)', '')}</span>
         <span className="block text-label">{label}</span>
       </span>
     </a>
@@ -329,38 +377,78 @@ function Step({ n, children }: { n: number; children: ReactNode }) {
   );
 }
 
-function LocationNote({
-  gpsMatch,
-  gpsPosition,
-  onRequestGps,
-}: {
-  gpsMatch: GpsMatchResult | null;
-  gpsPosition: GpsPosition | null;
-  onRequestGps: () => void;
-}) {
-  const nearby = describeNearby(gpsMatch, gpsPosition);
+/** Ready to paste into a chat. The time travels with it: whoever reads it later must see how old it is. */
+export function locationMessage(fix: GpsFix, match: GpsMatchResult | null, now: number): string {
+  const nearby = describeNearby(match, fix);
+  return [
+    `我的位置：${formatCoordinates(fix)}，精度 ${accuracyLabel(fix, '未知')}。`,
+    nearby ? `${nearby.zh}。` : '',
+    `${fixAge(fix, now).zh}（法国时间）。`,
+  ].join('');
+}
+
+function LocationNote({ lastFix, lastMatch, gpsStatus, gpsError, onRequestGps }: LocationProps) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [copied, setCopied] = useState<{ fix: GpsFix; ok: boolean; text: string } | null>(null);
+  const nearby = describeNearby(lastMatch, lastFix);
+  const locating = gpsStatus === 'locating';
+  // What was copied before says nothing about a newer position.
+  const receipt = copied !== null && copied.fix === lastFix ? copied : null;
+
+  const copyLocation = async (fix: GpsFix) => {
+    const text = locationMessage(fix, lastMatch, Date.now());
+    setCopied({ fix, ok: await copyText(text, rootRef.current), text });
+  };
+
+  const button =
+    'press flex min-h-12 items-center gap-2 rounded-paper border border-line-strong bg-surface px-3 text-label font-semibold active:bg-sunken';
   return (
-    <div className="border-y border-line py-3">
+    <div ref={rootRef} className="border-y border-line py-3">
       <div aria-live="polite">
-        {gpsPosition ? (
+        {gpsError && !locating && (
+          <p className="mb-1 text-label">
+            {gpsFailure(gpsError)}
+            {lastFix && '下面是上一次的坐标。'}
+          </p>
+        )}
+        {lastFix ? (
           <>
-            <p className="tnum text-label">我的坐标，精度 {accuracyLabel(gpsPosition, '未知')}</p>
-            <p className="tnum text-title font-semibold">{formatCoordinates(gpsPosition)}</p>
-            {nearby && <p className="mt-1 text-body">{nearby.zh}</p>}
+            <p className="tnum text-label">我的坐标，精度 {accuracyLabel(lastFix, '未知')}</p>
+            <p className="tnum text-title font-semibold">{formatCoordinates(lastFix)}</p>
+            {nearby && <p className="text-body">{nearby.zh}</p>}
           </>
         ) : (
-          <p className="text-body">{gpsMatch?.message || '还没有坐标。'}</p>
+          !gpsError && !locating && <p className="text-body">还没有坐标。</p>
         )}
       </div>
+      {/* Outside the live region, or a screen reader would read it out every minute. */}
+      {lastFix && <p className="tnum text-label font-semibold">{fixAge(lastFix, Date.now()).zh}</p>}
       <p className="mt-1 text-body font-semibold">请报眼前雪道标牌名字和柱子上的数字。</p>
-      <button
-        type="button"
-        onClick={onRequestGps}
-        className="press mt-2 flex h-12 items-center gap-2 rounded-paper border border-line-strong bg-surface px-3 text-label font-semibold active:bg-sunken"
-      >
-        <LocateIcon size={20} className="flex-none" />
-        {gpsPosition ? '走动过，重新定位' : '获取我的坐标'}
-      </button>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button type="button" onClick={onRequestGps} disabled={locating} aria-busy={locating} className={button}>
+          <LocateIcon size={20} className="flex-none" />
+          {locating ? '正在获取坐标…' : lastFix ? '走动过，重新定位' : '获取我的坐标'}
+        </button>
+        {lastFix && (
+          <button type="button" onClick={() => void copyLocation(lastFix)} className={button}>
+            <ShareIcon size={20} className="flex-none" />
+            复制位置发微信
+          </button>
+        )}
+      </div>
+      <p role="status" className="text-label">
+        {receipt && <span className="mt-2 block">{receipt.ok ? '已复制，去微信里粘贴。' : '没能自动复制。长按下面这段，手动复制。'}</span>}
+      </p>
+      {receipt && !receipt.ok && (
+        <textarea
+          readOnly
+          rows={3}
+          value={receipt.text}
+          aria-label="我的位置"
+          onFocus={(event) => event.currentTarget.select()}
+          className="mt-1 w-full rounded-paper border border-line-strong bg-surface p-3 text-body"
+        />
+      )}
     </div>
   );
 }

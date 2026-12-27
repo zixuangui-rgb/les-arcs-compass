@@ -12,12 +12,15 @@ export default defineConfig(({ command, isPreview }) => {
       react(),
       tailwindcss(),
       VitePWA({
-        registerType: 'prompt',
-        includeAssets: ['favicon.svg', 'apple-touch-icon.svg'],
+        // Nobody would see an update prompt on the mountain: a new version takes over by itself.
+        registerType: 'autoUpdate',
+        // globPatterns already finds the icons. Listing them again would precache them twice.
+        includeManifestIcons: false,
         manifest: {
           name: 'ArcCompass · Les Arcs',
           short_name: 'ArcCompass',
           description: '看懂山，分头滑，一起回 — Les Arcs × UCPA 1600 离线雪场地图与路线参考',
+          lang: 'zh-CN',
           theme_color: '#F6F2E9',
           background_color: '#F6F2E9',
           display: 'standalone',
@@ -25,21 +28,14 @@ export default defineConfig(({ command, isPreview }) => {
           scope: base,
           start_url: base,
           icons: [
-            {
-              src: 'favicon.svg',
-              sizes: 'any',
-              type: 'image/svg+xml',
-              purpose: 'any'
-            },
-            {
-              src: 'apple-touch-icon.svg',
-              sizes: '180x180',
-              type: 'image/svg+xml',
-              purpose: 'maskable'
-            }
+            { src: 'icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+            { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+            { src: 'icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }
           ]
         },
         workbox: {
+          skipWaiting: true,
+          clientsClaim: true,
           globPatterns: ['**/*.{js,css,html,svg,png,json,woff2}'],
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024
         }

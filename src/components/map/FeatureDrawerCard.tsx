@@ -20,7 +20,10 @@ import {
 } from '@/components/icons/AlpineIcons';
 import { CEILING_LABEL } from '@/components/shell/ProfileSheet';
 import type { SkiProfile } from '@/components/shell/ProfileSheet';
+import { closureIdsForEdge, facilityOf, runSummaryForEdge } from '@/engine/closures';
 import type { MapSelection } from './AlpineMap';
+
+export { facilityOf };
 
 /* ------------------------------------------------------------------ */
 /* Words and numbers                                                   */
@@ -63,8 +66,9 @@ function formatLength(metres: number): string {
   return metres >= 1000 ? `${(metres / 1000).toFixed(1)}\u00a0km` : formatMetres(metres);
 }
 
-/** Both directions of one lift share the part before `~`. Same rule as the router. */
-export const facilityOf = (edgeId: string): string => edgeId.split('~')[0] ?? edgeId;
+/** The summit itself. The hub's own height is the cable car station below it, and OSM says 3227. */
+export const SUMMIT_ELE = 3226;
+const SUMMIT_HUB = 'aiguille-rouge-summit';
 
 const RANK: Record<PisteGrade, number> = {
   green: 0,
@@ -112,14 +116,16 @@ interface Feature {
   stats: { label: string; value: string }[];
   /** Plain facts, most useful first. */
   facts: string[];
-  /** Things to look out for. */
-  cautions: string[];
+  /** Can hurt someone. The only lines with a warning triangle. */
+  hazards: string[];
+  /** Good to know before setting off, e.g. why no route goes here. */
+  notes: string[];
   origin: Place | null;
   destination: Place | null;
   /** Says which exact point the two buttons use. */
   pickHint: string | null;
-  /** Edge to mark as closed; null when it is not part of any route. */
-  closableId: string | null;
+  /** The whole run or lift, to mark as closed. Empty when it is not part of any route. */
+  closeIds: string[];
 }
 
 const ORIENTATION_ONLY = '只画出来帮你认路，不参与路线计算。';
@@ -140,18 +146,22 @@ function describe(
       const piste = display.pistes.find((p) => p.id === selection.id);
       if (!piste) return null;
       const edge = graph.edges.find((e) => e.id === piste.id);
-      const top = graph.nodes.find((n) => n.id === edge?.from);
-      const bottom = graph.nodes.find((n) => n.id === edge?.to);
+      // OSM cuts a run into slices. The sign, the length and the closure all belong to the whole run.
+      const run = edge ? runSummaryForEdge(graph, edge.id) : null;
+      const bottom = graph.nodes.find((n) => n.id === run?.bottomNodeId);
       const limit = pisteLimit({ ...piste, groomed: edge?.groomed ?? 'unknown' }, profile);
       const label = piste.name ?? `没名字的${PISTE_LABEL[piste.grade]}`;
 
       const stats: Feature['stats'] = [];
-      if (edge) {
-        stats.push({ label: '这一段长', value: formatLength(edge.lengthM) });
-        stats.push({ label: '落差', value: formatMetres(Math.max(0, edge.dropM)) });
+      if (run) {
+        stats.push({ label: '全长', value: formatLength(run.totalLengthM) });
+        stats.push({ label: '落差', value: formatMetres(run.totalDropM) });
       }
-      if (top && bottom) {
-        stats.push({ label: '海拔', value: `${formatMetres(top.ele)} → ${formatMetres(bottom.ele)}` });
+      if (run && bottom) {
+        stats.push({
+          label: '海拔',
+          value: `${formatMetres(bottom.ele + run.totalDropM)} → ${formatMetres(bottom.ele)}`,
+        });
       }
 
       const facts: string[] = [];
@@ -168,12 +178,13 @@ function describe(
         context: [PISTE_LABEL[piste.grade], edge && SIDE_LABEL[edge.side]].filter(Boolean).join(' · '),
         stats,
         facts,
-        cautions: [...(limit ? [limit] : []), ...hazardOf(graph, edge)],
-        // Mid-run you can only slide on, so a route starts at the lower end.
-        origin: edge ? { id: edge.to, label: `${label} 下端` } : null,
-        destination: edge ? { id: edge.from, label: `${label} 起点` } : null,
-        pickHint: edge ? '出发从这一段的下端算，导航会带你到它的上端。' : null,
-        closableId: edge?.id ?? null,
+        hazards: hazardOf(graph, edge),
+        notes: limit ? [limit] : [],
+        // Mid-run you can only slide on, so a route starts at the lower end of the tapped slice.
+        origin: edge ? { id: edge.to, label: `${label} ${edge.to === run?.bottomNodeId ? '下端' : '中段'}` } : null,
+        destination: run ? { id: run.topNodeId, label: `${label} 起点` } : null,
+        pickHint: edge ? '出发从你点的这一段往下算，导航会带你到整条雪道的起点。' : null,
+        closeIds: edge ? closureIdsForEdge(graph, edge.id) : [],
       };
     }
 
@@ -216,14 +227,12 @@ function describe(
         context: [type, edge && SIDE_LABEL[edge.side]].filter(Boolean).join(' · '),
         stats,
         facts,
-        cautions: [
-          ...(dragBlocked ? ['你选了避开拖牵，路线不会带你坐这条。'] : []),
-          ...hazardOf(graph, edge),
-        ],
+        hazards: hazardOf(graph, edge),
+        notes: dragBlocked ? ['你选了避开拖牵，路线不会带你坐这条。'] : [],
         origin: edge ? { id: edge.from, label: `${label} 下站` } : null,
         destination: edge ? { id: edge.from, label: `${label} 下站` } : null,
         pickHint: edge ? '出发和导航都按下站算。' : null,
-        closableId: edge?.id ?? null,
+        closeIds: edge ? closureIdsForEdge(graph, edge.id) : [],
       };
     }
 
@@ -237,20 +246,27 @@ function describe(
         ) : (
           <PeakMarkIcon size={28} />
         ),
-        name: hub.name,
+        // The height is in the row below, written the same way as everywhere else.
+        name: hub.name.replace(/\s*3226\s?m$/, ''),
         french: false,
         context: home ? `我们住这里 · ${SIDE_LABEL[hub.side]}` : SIDE_LABEL[hub.side],
-        stats: [{ label: '海拔', value: `约 ${formatMetres(hub.ele)}` }],
+        stats: [
+          {
+            label: '海拔',
+            value: hub.id === SUMMIT_HUB ? formatMetres(SUMMIT_ELE) : `约 ${formatMetres(hub.ele)}`,
+          },
+        ],
         facts: [
           `碰头就站在：${hub.meetSpot}。`,
           ...(hub.hasNavette ? ['附近有免费 Navette 班车，班次看站牌。'] : []),
           ...(hub.roadAccess ? [] : ['没有公路，车开不到这里。']),
         ],
-        cautions: hub.note ? [hub.note] : [],
+        hazards: [],
+        notes: hub.note ? [hub.note] : [],
         origin: { id: hub.id, label: hub.shortName },
         destination: { id: hub.id, label: hub.shortName },
         pickHint: null,
-        closableId: null,
+        closeIds: [],
       };
     }
 
@@ -265,12 +281,13 @@ function describe(
         french: false,
         context: SIDE_LABEL[zone.side],
         stats: [],
-        facts: [zone.memory, `怎么回家：${zone.wayHome}`],
-        cautions: [],
+        facts: [zone.memory.replace(/3226\s?m/, formatMetres(SUMMIT_ELE)), `怎么回家：${zone.wayHome}`],
+        hazards: [],
+        notes: [],
         origin: place,
         destination: place,
         pickHint: hub ? `出发和导航都按 ${hub.shortName} 算。` : null,
-        closableId: null,
+        closeIds: [],
       };
     }
   }
@@ -286,7 +303,11 @@ export interface FeatureDrawerCardProps {
   graph: SkiGraph;
   profile: SkiProfile;
   closedEdgeIds: string[];
+  /** Edge id -> 'HH:mm' of the sighting. */
+  closedAtByEdge?: Record<string, string>;
   onToggleClosedEdge: (edgeId: string) => void;
+  /** A whole run or lift in one go. Without it, its pieces go through onToggleClosedEdge one by one. */
+  onToggleClosedEdges?: (edgeIds: string[]) => void;
   onPickOrigin: (hubOrNodeId: string, label: string) => void;
   onPickDestination: (hubOrNodeId: string, label: string) => void;
   onClose: () => void;
@@ -299,7 +320,9 @@ export function FeatureDrawerCard({
   graph,
   profile,
   closedEdgeIds,
+  closedAtByEdge = {},
   onToggleClosedEdge,
+  onToggleClosedEdges,
   onPickOrigin,
   onPickDestination,
   onClose,
@@ -314,12 +337,24 @@ export function FeatureDrawerCard({
   const feature = describe(selection, display, graph, profile);
   if (!feature) return null;
 
-  const { origin, destination, closableId } = feature;
-  // Un-marking must pass back the very id that was stored, e.g. a `~down` one.
-  const closedAs = closableId
-    ? closedEdgeIds.find((id) => facilityOf(id) === facilityOf(closableId))
-    : undefined;
-  const closed = closedAs !== undefined;
+  const { origin, destination, closeIds } = feature;
+  const own = new Set(closeIds.map(facilityOf));
+  const marked = closedEdgeIds.filter((id) => own.has(facilityOf(id)));
+  const markedFacilities = new Set(marked.map(facilityOf));
+  // Same rule as toggleClosedGroup: only a run that is closed from top to bottom can be reopened.
+  const closed = closeIds.length > 0 && markedFacilities.size === own.size;
+  const partly = !closed && marked.length > 0;
+  const seenAt = marked.map((id) => closedAtByEdge[id]).filter((t) => t !== undefined).sort().pop();
+
+  const toggleClosure = () => {
+    if (onToggleClosedEdges) {
+      onToggleClosedEdges(closeIds);
+      return;
+    }
+    // Un-marking must pass back the very ids that were stored, e.g. a `~down` one.
+    const changing = closed ? marked : closeIds.filter((id) => !markedFacilities.has(facilityOf(id)));
+    for (const id of changing) onToggleClosedEdge(id);
+  };
 
   return (
     <section
@@ -334,11 +369,11 @@ export function FeatureDrawerCard({
           <h3
             id={titleId}
             lang={feature.french ? 'fr' : undefined}
-            className="truncate text-title font-semibold"
+            className="line-clamp-2 text-title/6 font-semibold break-words"
           >
             {feature.name}
           </h3>
-          <p className="truncate text-label text-granite">{feature.context}</p>
+          <p className="line-clamp-2 text-label text-granite">{feature.context}</p>
         </div>
         <button
           type="button"
@@ -362,16 +397,22 @@ export function FeatureDrawerCard({
           </dl>
         )}
 
-        {closed && (
-          <p className="mt-2 flex items-start gap-2 text-label font-semibold">
-            <WarningTriangleIcon size={18} className="mt-px flex-none" />
-            你看到它关了，路线会绕开。
+        {(closed || partly) && (
+          <p className="tnum mt-2 border-l-3 border-ink pl-2.5 text-label font-semibold">
+            {closed
+              ? `你${seenAt ? ` ${seenAt} ` : ''}看到它关了，路线会绕开。`
+              : '只标了其中一部分。点下面的按钮，整条都算关。'}
           </p>
         )}
-        {feature.cautions.map((text) => (
+        {feature.hazards.map((text) => (
           <p key={text} className="mt-2 flex items-start gap-2 text-label">
             <WarningTriangleIcon size={18} className="mt-px flex-none" />
             <span className="min-w-0">{text}</span>
+          </p>
+        ))}
+        {feature.notes.map((text) => (
+          <p key={text} className="mt-2 border-l-3 border-line-strong pl-2.5 text-label font-medium">
+            {text}
           </p>
         ))}
         {feature.facts.map((text) => (
@@ -382,7 +423,7 @@ export function FeatureDrawerCard({
         {feature.pickHint && <p className="mt-1.5 text-micro text-granite">{feature.pickHint}</p>}
       </div>
 
-      {(origin || destination || closableId) && (
+      {(origin || destination || closeIds.length > 0) && (
         <footer className="flex flex-none flex-col gap-2 border-t border-line p-2">
           {(origin || destination) && (
             <div className="grid grid-cols-2 gap-2">
@@ -406,17 +447,17 @@ export function FeatureDrawerCard({
               )}
             </div>
           )}
-          {closableId && (
+          {closeIds.length > 0 && (
             <button
               type="button"
               aria-pressed={closed}
-              onClick={() => onToggleClosedEdge(closedAs ?? closableId)}
+              onClick={toggleClosure}
               className="press flex h-12 items-center justify-center gap-2 rounded-paper border border-line-strong text-label font-medium active:bg-sunken aria-pressed:border-ink aria-pressed:bg-sunken aria-pressed:font-semibold"
             >
-              {closed ? <CheckIcon size={18} /> : <WarningTriangleIcon size={18} />}
+              {closed ? <CheckIcon size={18} /> : <CloseIcon size={16} />}
               我看到它关了
               <span className="text-micro font-normal text-granite">
-                {closed ? '再点一下撤销' : '只记今天'}
+                {closed ? '再点一下撤销' : own.size > 1 ? '整条，只记今天' : '只记今天'}
               </span>
             </button>
           )}

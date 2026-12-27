@@ -338,14 +338,24 @@ function drawPoster(card: MeetupCard): HTMLCanvasElement {
   return canvas;
 }
 
-async function downloadPoster(card: MeetupCard): Promise<void> {
+async function posterFile(card: MeetupCard): Promise<File> {
   const canvas = drawPoster(card);
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
-  if (!blob) throw new Error('PNG encoding failed');
-  const url = URL.createObjectURL(blob);
+  try {
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+    if (!blob) throw new Error('PNG encoding failed');
+    return new File([blob], `arccompass-${card.date}-${card.code}.png`, { type: 'image/png' });
+  } finally {
+    // iOS keeps canvas memory for a long time and has little of it.
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+}
+
+function download(file: File): void {
+  const url = URL.createObjectURL(file);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `arccompass-${card.date}-${card.code}.png`;
+  link.download = file.name;
   document.body.append(link);
   link.click();
   link.remove();
@@ -357,10 +367,19 @@ async function downloadPoster(card: MeetupCard): Promise<void> {
 /* Sharing                                                             */
 /* ------------------------------------------------------------------ */
 
-/** Without the query: a sender's `?now=` must not put the whole group on demo time. */
-const shareUrl = (card: MeetupCard) => `${window.location.origin}${window.location.pathname}${card.hash}`;
+/**
+ * What goes into the group chat. null for a card made on demo time: the link cannot say so, and whoever
+ * opens it would see a real appointment. `page` comes without a query, because a sender's `?now=` must not
+ * put the whole group on demo time either.
+ */
+export function shareMessage(card: MeetupCard, page: string): string | null {
+  if (card.simulated) return null;
+  const leave = card.latestLeave ? `最晚 ${card.latestLeave} 一起回 UCPA` : '碰头的地方就是 UCPA';
+  return `汇合：${card.meetAt} ${card.hubName}（${card.meetSpot}），${leave}。核对短码 ${card.code}\n${page}${card.hash}`;
+}
 
-async function copyText(value: string, host: HTMLElement | null): Promise<boolean> {
+/** Also copies the position on the help tab. */
+export async function copyText(value: string, host: HTMLElement | null): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(value);
     return true;
@@ -401,7 +420,7 @@ export function MeetupCardModal({ card, onClose }: MeetupCardModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   const [status, setStatus] = useState('');
-  const [manualLink, setManualLink] = useState<string | null>(null);
+  const [manualText, setManualText] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -430,21 +449,34 @@ export function MeetupCardModal({ card, onClose }: MeetupCardModalProps) {
   }, []);
 
   const copyLink = async () => {
-    const url = shareUrl(card);
-    const copied = await copyText(url, dialogRef.current);
-    setManualLink(copied ? null : url);
-    setStatus(copied ? '已复制，直接发微信群' : '没能自动复制。长按下面的链接，手动复制。');
+    const message = shareMessage(card, `${window.location.origin}${window.location.pathname}`);
+    if (message === null) return;
+    const copied = await copyText(message, dialogRef.current);
+    setManualText(copied ? null : message);
+    setStatus(copied ? '已复制，直接发微信群' : '没能自动复制。长按下面这段，手动复制。');
   };
 
   const savePng = async () => {
-    setManualLink(null);
-    if (/MicroMessenger/i.test(navigator.userAgent)) {
-      setStatus('微信里可能存不了图片，直接截屏发群就行。');
-      return;
-    }
+    setManualText(null);
+    setStatus('');
     setSaving(true);
     try {
-      await downloadPoster(card);
+      const file = await posterFile(card);
+      if (navigator.canShare?.({ files: [file] })) {
+        try {
+          // On an iPhone this is the only way into the photo library, and the shortest one into WeChat.
+          await navigator.share({ files: [file], title: 'ArcCompass 汇合卡' });
+          return;
+        } catch (error) {
+          // They closed the share sheet. Anything else falls through to the download.
+          if (error instanceof DOMException && error.name === 'AbortError') return;
+        }
+      }
+      if (/MicroMessenger/i.test(navigator.userAgent)) {
+        setStatus('微信里可能存不了图片，直接截屏发群就行。');
+        return;
+      }
+      download(file);
       setStatus('图片已生成，去下载里找。没看到就直接截屏。');
     } catch {
       setStatus('图片没有生成。直接截屏，内容一样全。');
@@ -488,7 +520,9 @@ export function MeetupCardModal({ card, onClose }: MeetupCardModalProps) {
               <button
                 type="button"
                 onClick={copyLink}
-                className="press flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-paper bg-ink px-2 text-label font-semibold text-white"
+                disabled={card.simulated}
+                aria-describedby={card.simulated ? `${id}-demo` : undefined}
+                className="press flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-paper bg-ink px-2 text-label font-semibold text-white disabled:border disabled:border-line disabled:bg-sunken disabled:text-granite"
               >
                 <ShareIcon size={18} className="flex-none" />
                 复制分享链接
@@ -502,17 +536,23 @@ export function MeetupCardModal({ card, onClose }: MeetupCardModalProps) {
                 {saving ? '正在生成' : '保存图片卡 (PNG)'}
               </button>
             </div>
+            {card.simulated && (
+              <p id={`${id}-demo`} className="mt-1.5 text-label">
+                演示时间下不生成分享链接，请先在右上角切回真实时间再发给队友。切回后要重新生成汇合卡。
+              </p>
+            )}
             {/* Keeps its line, so the card never jumps when a message appears. */}
             <p role="status" className="mt-1 min-h-5 text-center text-label">
               {status}
             </p>
-            {manualLink && (
-              <input
+            {manualText && (
+              <textarea
                 readOnly
-                value={manualLink}
-                aria-label="分享链接"
+                rows={3}
+                value={manualText}
+                aria-label="要发到群里的话"
                 onFocus={(event) => event.currentTarget.select()}
-                className="mt-1 h-12 w-full rounded-paper border border-line-strong bg-surface px-3 text-body"
+                className="mt-1 w-full rounded-paper border border-line-strong bg-surface p-3 text-body"
               />
             )}
           </div>
@@ -615,7 +655,7 @@ function SlotLabel({ children }: { children: ReactNode }) {
 
 function ClockTime({ value, zone }: { value: string; zone: string }) {
   return (
-    <p className="tnum whitespace-nowrap text-display font-bold">
+    <p className="tnum whitespace-nowrap text-clock font-bold">
       {value} <span className="text-micro font-medium text-granite">{zone}</span>
     </p>
   );

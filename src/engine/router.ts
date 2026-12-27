@@ -1069,7 +1069,7 @@ export function computeMeetupPlans(
 
 /* -------------------------------- GPS --------------------------------------- */
 
-const AMBIGUITY_M = 30;
+export const AMBIGUITY_M = 30;
 const TOO_FAR_M = 150;
 
 function toPixel(d: SkiDisplay, lat: number, lon: number): [number, number] {
@@ -1204,15 +1204,18 @@ function isRealDay(ymd: string): boolean {
 /**
  * Pass the graph to make sure the places still exist, and today's date (Europe/Paris, YYYY-MM-DD or
  * YYYYMMDD) to learn whether the meetup is already over. This module has no clock of its own.
+ *
+ * Chat apps glue things to the end of a link: "&from=chat", a full stop, the next sentence. The plan ends at
+ * the first character it cannot contain, and the check code still has to match what is left.
  */
 export function decodeMeetupPlan(hash: string, graph?: SkiGraph, todayYmd?: string): DecodeResult {
-  const m = /^#?m=([\w.-]{1,300})$/.exec(hash.trim());
-  if (!m) return { ok: false, error: 'malformed' };
-  const parts = m[1]!.split('.');
+  const body = /^#?m=([\w.-]+)/.exec(hash.trim())?.[1]?.replace(/[._-]+$/, '');
+  if (!body || body.length > 300) return { ok: false, error: 'malformed' };
+  const parts = body.split('.');
   if (parts[0] !== SHARE_VERSION) return { ok: false, error: 'version' };
   if (parts.length !== 10) return { ok: false, error: 'malformed' };
-  const code = parts[9]!;
-  if (checkCode(parts.slice(0, 9).join('.')) !== code.toUpperCase()) return { ok: false, error: 'checksum' };
+  const code = parts[9]!.toUpperCase();
+  if (checkCode(parts.slice(0, 9).join('.')) !== code) return { ok: false, error: 'checksum' };
   const [, date, hubId, meetAt, wait, fallbackHubId, mover, a, b] = parts as [string, string, string, string, string, string, string, string, string];
   // Number('') is 0, so every field is matched as text first.
   const minutes = (v: string) => (/^[0-9a-z]{1,3}$/.test(v) ? Number.parseInt(v, 36) : NaN);
