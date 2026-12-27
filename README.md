@@ -14,7 +14,7 @@
 
 </div>
 
-> **In English.** ArcCompass is an offline-first 3D alpine compass for mixed-ability friend groups staying at UCPA Les Arcs 1600, France. Built on real 27 m & 107 m Savoie elevation tiles rendered in Three.js along the natural 143° SE mountain spine (Pierre Novat × Eduard Imhof palette, B612 cockpit numerals, zero cards or glass boxes at rest), it highlights only runs within your ceiling, plans split-ability meetups where every squad still gets home before last lifts, and ships a standalone zero-JavaScript offline `sos.html` page with French pisteur cards. **Unofficial. It does not know what is open today: always follow on-mountain signs and pisteurs.**
+> **In English.** ArcCompass is an offline-first 3D alpine compass for mixed-ability friend groups staying at UCPA Les Arcs 1600, France. Built on real 27 m & 107 m Savoie elevation tiles rendered in Three.js along the natural 143° SE mountain spine (Pierre Novat × Eduard Imhof palette, B612 cockpit numerals, zero cards or glass boxes at rest), it highlights only runs within your ceiling, plans split-ability meetups where both squads still have a planned way back within conservative closing estimates, and ships a standalone zero-JavaScript offline `sos.html` page with French pisteur cards. **Unofficial. It does not know what is open today: always follow on-mountain signs and pisteurs.**
 
 ![桌面版：真实 3D 地形、143° 锁定视角、松林雪道走廊与 UCPA 1600 木屋](docs/screenshots/14-desktop-1440.png)
 
@@ -78,8 +78,8 @@ ArcCompass 把镜头顺着这条 143° 轴线锁定四个平移机位（`前山 
 |---|---|
 | 真实三维地形 | 核心 20.4 × 20.4 km（z=12 约 27 m 源瓦片，18 座测绘峰顶 C² 恢复 + 768² 离线法线 + 16 向 Sky AO + OSM 实景松林白道走廊）+ 外环 81.4 × 81.5 km 萨瓦群峰（z=10），全套地形贴图合计 **637 KB** |
 | 实时渲染性能 | 自定义单遍线性 Imhof GLSL 着色器 + 双子遍圆头胶囊雪道，静置 **7 Draw Calls**、异地分道汇合 **293,593 三角形（≤ 30 万）**，镜头落定 200 ms 后归 **0 fps** |
-| 首屏与分包 | `three` 100% 懒加载隔离（`AlpineStage` 149 KB gzip）；主入口 `main` 仅 44 KB gzip；独立 `sos` 脚本仅 1.5 KB gzip；4 张 16:10 裸山体 WebP 静帧共 193 KB |
-| 路网与测试 | 772 节点、1 468 条有向边、约 198 km 雪道；**337 个 Vitest 自动化测试**（含四档全站对扫描、11 时刻回程、拓扑防呆、3D 视口投影与零 AI 味设计令牌守门员）+ **19 张 GPU WebGL / 色盲 / 离线 SOS 端到端实证** |
+| 首屏与分包 | `three` 100% 懒加载隔离（`AlpineStage` 149 KB gzip）；主入口 `main` 约 48 KB gzip；独立 `sos` 脚本约 1.5 KB gzip（开启 JS 时共享 React 运行时，禁 JS 时 0 KB 脚本）；4 张 16:10 裸山体 WebP 静帧共 193 KB |
+| 路网与测试 | 772 节点、1 468 条有向边、约 198 km 雪道；**337 个 Vitest 自动化测试**（含四档全站对扫描、11 时刻回程、拓扑防呆、3D 视口投影与零 AI 味设计令牌守门员）+ **19 张无头 Chromium WebGL / 色盲 / 离线 SOS 端到端实证** |
 | 外部请求 | **0** — 无地图瓦片请求、无外链字体、无统计埋点、无后端 |
 
 ## 数据与渲染管线

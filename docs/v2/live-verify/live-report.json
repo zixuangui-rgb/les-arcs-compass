@@ -1,0 +1,108 @@
+{
+  "liveUrl": "https://zixuangui-rgb.github.io/les-arcs-compass/",
+  "http": {
+    "index.html": {
+      "status": 200,
+      "bytes": 3912
+    },
+    "sos.html": {
+      "status": 200,
+      "bytes": 4164
+    },
+    "manifest.webmanifest": {
+      "status": 200,
+      "bytes": 600
+    },
+    "sw.js": {
+      "status": 200,
+      "bytes": 2981
+    },
+    "fonts/b612-400-latin.woff2": {
+      "status": 200,
+      "bytes": 12448
+    },
+    "fonts/b612-700-latin.woff2": {
+      "status": 200,
+      "bytes": 12628
+    },
+    "fonts/OFL-B612.txt": {
+      "status": 200,
+      "bytes": 4470
+    },
+    "terrain-v2/terrain-meta.json": {
+      "status": 200,
+      "bytes": 8897
+    },
+    "terrain-v2/core-height-512.png": {
+      "status": 200,
+      "bytes": 193865
+    },
+    "terrain-v2/core-normal-768.png": {
+      "status": 200,
+      "bytes": 309067
+    },
+    "terrain-v2/core-maps-512.png": {
+      "status": 200,
+      "bytes": 99085
+    },
+    "terrain-v2/outer-height-256.png": {
+      "status": 200,
+      "bytes": 12375
+    },
+    "terrain-v2/outer-shade-256.png": {
+      "status": 200,
+      "bytes": 14104
+    },
+    "stills-v2/front-core.webp": {
+      "status": 200,
+      "bytes": 49654
+    },
+    "stills-v2/back-bowl.webp": {
+      "status": 200,
+      "bytes": 39142
+    },
+    "stills-v2/front-1800.webp": {
+      "status": 200,
+      "bytes": 52996
+    },
+    "stills-v2/front-peisey.webp": {
+      "status": 200,
+      "bytes": 51494
+    }
+  },
+  "browser": {
+    "liveMobile": {
+      "swActive": true,
+      "labelsSample": [
+        "蓝道以内",
+        "前山",
+        "前山",
+        "后山",
+        "1800",
+        "Peisey",
+        "Aiguille Rouge\n3226m",
+        "Arc 2000",
+        "UCPA 1600",
+        "1800",
+        "回 UCPA",
+        "©\n OpenStreetMap"
+      ]
+    },
+    "offlineReload": {
+      "title": "ArcCompass · Les Arcs — 看懂山，分头滑，一起回",
+      "sosTelHrefs": [
+        "tel:+33479078566",
+        "tel:112"
+      ],
+      "sosOk": true
+    },
+    "liveNoJsSos": {
+      "telHrefs": [
+        "tel:+33479078566",
+        "tel:112"
+      ],
+      "injuredCardVisible": true
+    }
+  },
+  "consoleErrors": []
+}
