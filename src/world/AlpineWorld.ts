@@ -16,6 +16,7 @@ import { applyView, projectPoint, Rig, type View } from './rig';
 import { SceneAdapter } from './sceneAdapter';
 import { buildTerrain, loadTerrainTextures, sharedUniforms, type Terrain, type TerrainTextures } from './terrain';
 import { PisteVisualState as S, type GpsProjection, type LandmarkProjection, type PickHit, type SceneInput, type Vec3, type ViewpointId } from './types';
+import { bestViewpoint, type Sample } from './viewpoint';
 
 const VEIL_MS = 240;
 const REVEAL_MS = 900;
@@ -28,6 +29,8 @@ const LINE_PICK_PX = 16;
 /** Two different names closer than this under the finger: ask, do not guess. */
 const PICK_TIE_PX = 6;
 const SLOW_FRAME_MS = 25;
+/** Points looked at when a viewpoint is chosen for a step. */
+const MAX_SAMPLES = 64;
 
 export interface AlpineWorldOptions {
   container: HTMLElement;
@@ -44,6 +47,7 @@ export interface AlpineWorldOptions {
   onViewpoint?: (id: ViewpointId) => void;
   /** Candidates under a tap, nearest first; empty = blank snow or sky. */
   onTap?: (hits: PickHit[]) => void;
+  /** The picture has stopped: show the still image. Also called when a frame goes over MAX_DRAW_CALLS. */
   onContextLost?: (count: number) => void;
   onContextRestored?: () => void;
 }
@@ -178,6 +182,48 @@ export class AlpineWorld {
 
   get viewpoint(): ViewpointId {
     return this.rig.nearest;
+  }
+
+  /** Where to look for a step or a route: `goTo(bestViewpointForEdges(step.edgeIds))`. Unknown edges = stay here. */
+  bestViewpointForEdges(edgeIds: readonly string[]): ViewpointId {
+    return this.lookFor(this.samplesOf(edgeIds));
+  }
+
+  /** Where to look for a place that was tapped or a meeting point. An unknown one = stay here. */
+  bestViewpointForHub(hubId: string): ViewpointId {
+    const place = this.places.get(hubId);
+    return this.lookFor(place ? [{ x: place.x, y: place.y, z: place.z, weight: 1 }] : []);
+  }
+
+  private lookFor(samples: readonly Sample[]): ViewpointId {
+    return bestViewpoint(samples, this.frame, this.field, (id) => this.rig.viewAt(id)) ?? this.viewpoint;
+  }
+
+  private samplesOf(edgeIds: readonly string[]): Sample[] {
+    const { start, p0, p1 } = this.set;
+    const pieces: number[] = [];
+    const out: Sample[] = [];
+    for (const id of edgeIds) {
+      const i = this.adapter.indexOf(id);
+      if (i !== undefined && start[i + 1]! > start[i]!) {
+        for (let k = start[i]!; k < start[i + 1]!; k++) pieces.push(k * 3);
+        continue;
+      }
+      // A walk has only its two ends. Of a bus ride only the stop matters: that is where one has to go.
+      const e = this.options.graph.edges.find((g) => g.id === id);
+      for (const end of e ? (e.kind === 'navette' ? [e.from] : [e.from, e.to]) : []) {
+        const node = this.options.graph.nodes.find((n) => n.id === end);
+        if (!node) continue;
+        const { x, z } = this.frame.toWorld(node.lat, node.lon);
+        out.push({ x, y: this.field.sampleMeshHeight(x, z), z, weight: 1 });
+      }
+    }
+    const stride = Math.ceil(pieces.length / MAX_SAMPLES);
+    for (let n = 0; n < pieces.length; n += stride) {
+      const k = pieces[n]!;
+      out.push({ x: p0[k]!, y: p0[k + 1]!, z: p0[k + 2]!, weight: Math.hypot(p1[k]! - p0[k]!, p1[k + 2]! - p0[k + 2]!) });
+    }
+    return out;
   }
 
   /** Screen height at which the bottom mist is full: ROUTE_VEIL_FULL behind route text, null at rest. */
@@ -377,7 +423,13 @@ export class AlpineWorld {
     this.lines.group.visible = !this.bare;
     this.renderer.render(this.scene, this.camera);
     const { calls } = this.renderer.info.render;
-    if (calls > MAX_DRAW_CALLS) throw new Error(`${calls} draw calls, at most ${MAX_DRAW_CALLS} allowed`);
+    if (calls > MAX_DRAW_CALLS) {
+      // Thrown from a frame, nobody would catch it and the last picture would stay up as if it were current.
+      console.error(`AlpineWorld: ${calls} draw calls, at most ${MAX_DRAW_CALLS} allowed. Showing the still image.`);
+      this.loop.pause();
+      this.options.onContextLost?.(++this.losses);
+      return;
+    }
 
     const at = this.rig.nearest;
     this.options.onFrame?.(projectLandmarks(view, this.field, this.places, at), view);

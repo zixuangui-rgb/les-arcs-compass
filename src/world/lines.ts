@@ -44,6 +44,8 @@ export class LineLayer {
   readonly group = new THREE.Group();
   readonly uniforms = { uMeetup: { value: 0 }, uReveal: { value: 1 } };
   private readonly geometry = quad();
+  /** Squad B alone. Sent through the full buffer, its few hundred pieces would cost 64,500 triangles. */
+  private hollow = quad();
   private readonly points = quad();
   private readonly materials: THREE.ShaderMaterial[];
   private readonly attrs: Record<'p0' | 'p1' | 'normal' | 'arc' | 'order' | 'meta', THREE.InstancedBufferAttribute>;
@@ -104,7 +106,7 @@ export class LineLayer {
     this.meshes = {
       borders: mesh(g, this.materials[0]!, 10, 'line borders'),
       cores: mesh(g, this.materials[1]!, 11, 'line cores'),
-      hollows: mesh(g, this.materials[2]!, 12, 'squad B hollow'),
+      hollows: mesh(this.hollow, this.materials[2]!, 12, 'squad B hollow'),
       points: mesh(this.points, this.materials[3]!, 13, 'stations and walk')
     };
   }
@@ -145,8 +147,8 @@ export class LineLayer {
     this.geometry.instanceCount = at;
     this.meshes.borders.visible = at > 0;
     this.meshes.cores.visible = this.drawn.some((i) => states[i]! <= S.SAFE_REACHABLE);
-    this.meshes.hollows.visible = state.style === 'meetup' && states.includes(S.ACTIVE_B);
     this.writeArc();
+    this.writeHollow();
     this.writePoints();
   }
 
@@ -158,6 +160,7 @@ export class LineLayer {
     if (!this.state) return;
     this.arc = screenArc(this.set, this.state.edges, view);
     this.writeArc();
+    this.writeHollow();
     this.writePoints();
   }
 
@@ -169,6 +172,39 @@ export class LineLayer {
       at += part.length;
     }
     this.attrs.arc.needsUpdate = true;
+  }
+
+  /** Copies squad B's own pieces out of the full buffer. A new geometry each time: GL buffers cannot grow. */
+  private writeHollow(): void {
+    const s = this.state;
+    const parts: { from: number; n: number }[] = [];
+    let at = 0;
+    let count = 0;
+    for (const i of this.drawn) {
+      const n = this.set.start[i + 1]! - this.set.start[i]!;
+      if (s?.style === 'meetup' && s.states[i] === S.ACTIVE_B) {
+        parts.push({ from: at, n });
+        count += n;
+      }
+      at += n;
+    }
+    this.meshes.hollows.visible = count > 0;
+    if (count === 0 && this.hollow.instanceCount === 0) return;
+    this.hollow.dispose();
+    this.hollow = quad();
+    for (const [name, a] of Object.entries(this.geometry.attributes)) {
+      if (!(a instanceof THREE.InstancedBufferAttribute)) continue;
+      const all = a.array as Float32Array | Uint8Array;
+      const own = all.slice(0, count * a.itemSize);
+      let to = 0;
+      for (const { from, n } of parts) {
+        own.set(all.subarray(from * a.itemSize, (from + n) * a.itemSize), to);
+        to += n * a.itemSize;
+      }
+      attribute(this.hollow, name, own, a.itemSize);
+    }
+    this.hollow.instanceCount = count;
+    this.meshes.hollows.geometry = this.hollow;
   }
 
   private writePoints(): void {
@@ -230,6 +266,7 @@ export class LineLayer {
 
   dispose(): void {
     this.geometry.dispose();
+    this.hollow.dispose();
     this.points.dispose();
     for (const m of this.materials) m.dispose();
   }

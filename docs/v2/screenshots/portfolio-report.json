@@ -1,0 +1,42 @@
+{
+  "captures": [
+    "01-idle-front-390.png",
+    "02-idle-backbowl-390.png",
+    "03-idle-1800-390.png",
+    "04-idle-peisey-390.png",
+    "05-skill-picker-390.png",
+    "06-black-runs-390.png",
+    "07-place-surface-390.png",
+    "08-active-route-390.png",
+    "09-meetup-dual-390.png",
+    "10-meetup-ticket-390.png",
+    "11-return-1515-390.png",
+    "12-after-dark-390.png",
+    "13-idle-se-375.png",
+    "14-desktop-1440.png",
+    "15-sos-nojs-390.png",
+    "16-sos-card-nojs-390.png"
+  ],
+  "sosChecks": {
+    "noJs": {
+      "telHrefs": [
+        "tel:+33479078566",
+        "tel:112"
+      ],
+      "injuredCardVisible": true
+    },
+    "mainBundleBlocked": {
+      "staticSosVisible": true,
+      "href": "sos.html"
+    },
+    "offlineWeChatQuery": {
+      "url": "http://127.0.0.1:4199/les-arcs-compass/sos.html?from=singlemessage",
+      "telHrefs": [
+        "tel:+33479078566",
+        "tel:112"
+      ],
+      "isSosPage": true
+    }
+  },
+  "consoleErrors": []
+}

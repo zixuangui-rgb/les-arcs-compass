@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_PROFILE } from '../src/components/shell/ProfileSheet';
 import { computeReturnToUCPA } from '../src/engine/router';
 import { isFresh, newerFix, parisClock, parseClosed, parseDemoTime, parseProfile, returnAdvice, toFix, toggleClosed, toggleClosedGroup } from '../src/hooks/useResortState';
+import { DEFAULT_PROFILE } from '../src/state/profile';
 import { at, graph, HUBS } from './helpers';
 
 describe('what the app remembers', () => {

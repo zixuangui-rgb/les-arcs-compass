@@ -25,8 +25,15 @@ const BORROWED_MAX_M = 120;
 const touches = (step: RouteStep, ids: ReadonlySet<string>) => step.edgeIds.some((id) => ids.has(id));
 
 /** A few metres borrowed from a run that ends somewhere with no way back. Its sign must not become a direction. */
-const isBorrowed = (step: RouteStep, trapClusterIds: ReadonlySet<string>): boolean =>
+export const isBorrowedStep = (step: RouteStep, trapClusterIds: ReadonlySet<string>): boolean =>
   step.kind === 'piste' && step.lengthM < BORROWED_MAX_M && touches(step, trapClusterIds);
+
+/**
+ * A longer piece keeps its name, because that is the sign on site, but the sign goes on to where nothing leads
+ * back. Whoever shows the name has to show this next to it. null = nothing to warn about.
+ */
+export const leaveWarning = (step: RouteStep, trapClusterIds: ReadonlySet<string>): string | null =>
+  step.kind === 'piste' && step.lengthM >= BORROWED_MAX_M && touches(step, trapClusterIds) ? '后段回不来，按指示转出' : null;
 
 /** Where a borrowed connector leads, in words that exist on site. null = nothing there has a usable name. */
 function destinationOf(graph: SkiGraph, next: RouteStep | null | undefined, trapClusterIds: ReadonlySet<string>): string | null {
@@ -53,11 +60,32 @@ export function sanitizeStepDisplayName(
   nextStep: RouteStep | null | undefined,
   trapClusterIds: ReadonlySet<string>,
 ): string {
-  if (isBorrowed(step, trapClusterIds)) return destinationOf(graph, nextStep, trapClusterIds) ?? '雪滩衔接段';
+  if (isBorrowedStep(step, trapClusterIds)) return destinationOf(graph, nextStep, trapClusterIds) ?? '雪滩衔接段';
   if (step.kind === 'navette') return step.fromName ?? 'Navette';
   if (step.kind === 'walk') return step.toName ?? '步行换道';
   return step.name ?? (step.kind === 'lift' ? '无名缆车' : `无名${RUN[step.grade ?? 'unknown']}`);
 }
+
+/** What to do, without the name: the sign is only mentioned where there is one to follow. */
+function actionOf(step: RouteStep, trapClusterIds: ReadonlySet<string>): string {
+  switch (step.kind) {
+    case 'piste': {
+      if (step.grade === 'natur') return RUN.natur;
+      const sign = step.grade === null || step.name === null ? undefined : SIGN[step.grade];
+      return sign === undefined || isBorrowedStep(step, trapClusterIds) ? `滑 ${Math.round(step.lengthM)} m` : `跟${sign}`;
+    }
+    case 'lift':
+      return `坐${LIFT[step.liftType ?? 'unknown']}${step.isDownload ? '下行' : ''}`;
+    case 'navette':
+      return '坐 Navette';
+    case 'walk':
+      return '步行';
+  }
+}
+
+/** The small line above the large name: `1 / 4 · 坐吊椅`. `index` counts from 0, as in `steps`. */
+export const formatStepHeader = (index: number, total: number, step: RouteStep, trapClusterIds: ReadonlySet<string>): string =>
+  `${index + 1} / ${total} · ${actionOf(step, trapClusterIds)}`;
 
 /** The step as one instruction, also used for `下一步`. */
 export function formatStepSignpost(
@@ -66,7 +94,7 @@ export function formatStepSignpost(
   nextStep: RouteStep | null | undefined,
   trapClusterIds: ReadonlySet<string>,
 ): string {
-  if (isBorrowed(step, trapClusterIds)) {
+  if (isBorrowedStep(step, trapClusterIds)) {
     const destination = destinationOf(graph, nextStep, trapClusterIds);
     return destination === null ? '沿雪滩衔接段前行' : `滑向 ${destination}`;
   }
@@ -75,8 +103,9 @@ export function formatStepSignpost(
     case 'piste': {
       const sign = step.grade === null ? undefined : SIGN[step.grade];
       if (step.name === null) return `沿${name}前行`;
-      if (step.grade === 'natur') return `沿 ${name} 前行，不压雪`;
-      return sign === undefined ? `沿 ${name} 前行` : `跟${sign} ${name}`;
+      const warning = leaveWarning(step, trapClusterIds);
+      const line = step.grade === 'natur' ? `沿 ${name} 前行，不压雪` : sign === undefined ? `沿 ${name} 前行` : `跟${sign} ${name}`;
+      return warning === null ? line : `${line}，${warning}`;
     }
     case 'lift':
       return step.isDownload ? `坐 ${name} 缆车下行` : `坐${LIFT[step.liftType ?? 'unknown']} ${name}`;
@@ -156,7 +185,7 @@ const before = (plan: ReturnPlan): string[] =>
 export const RETURN_COPY: Record<ReturnStatus, (plan: ReturnPlan, context: ReturnContext) => ReturnCopy> = {
   home: () => say(['到 UCPA 了。']),
 
-  on_time: (plan) => say(before(plan)),
+  on_time: (plan) => say(plan.latestDepartureMinutes === null ? ['可滑回 UCPA。'] : before(plan)),
 
   tight: (plan) =>
     say([plan.latestDepartureMinutes === null ? '现在动身。' : `现在动身。${toClock(plan.latestDepartureMinutes)} 是最晚。`]),

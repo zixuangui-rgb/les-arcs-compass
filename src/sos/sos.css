@@ -81,6 +81,7 @@ button {
   cursor: default;
 }
 
+/* Selectable: some chat apps swallow tel: links, and then the number has to be copied. */
 .number {
   display: block;
   margin-bottom: 12px;
@@ -88,6 +89,8 @@ button {
   font-weight: 700;
   line-height: 3.375rem;
   text-decoration: none;
+  -webkit-user-select: text;
+  user-select: text;
 }
 .number span {
   display: block;
@@ -116,6 +119,22 @@ button {
   margin-top: 16px;
 }
 
+main {
+  position: relative;
+}
+/* As tall as the way back beside it, so that link never lies over the number below. */
+main h1 {
+  display: flex;
+  align-items: center;
+  min-height: 56px;
+}
+.back {
+  position: absolute;
+  top: calc(8px + env(safe-area-inset-top, 0px));
+  right: calc(24px + env(safe-area-inset-right, 0px));
+  justify-content: flex-end;
+  font-weight: 400;
+}
 main h2 {
   margin-top: 4px;
 }

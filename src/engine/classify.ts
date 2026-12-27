@@ -5,7 +5,7 @@
  */
 import { closureIdsForEdge } from './closures.ts';
 import { computeNoReturnEdgeIds, HOME_HUB, reachableFrom, refusalUnder } from './router.ts';
-import type { MaxGrade, RouteOptions, RouteResult, SkiEdge, SkiGraph } from './types.ts';
+import type { RouteOptions, RouteResult, SkiEdge, SkiGraph } from './types.ts';
 
 /** Anything but `safe` is drawn as a faint trace. */
 export type PisteClass = 'safe' | 'trap' | 'closed' | 'over_limit' | 'unreachable';
@@ -151,24 +151,17 @@ export function classifyLifts(graph: SkiGraph, from: string, o: RouteOptions): M
   return classes;
 }
 
-/** The easiest rules that could have produced this route. Blue at least: the app offers nothing easier. */
-function rulesBehind({ hardestGrade }: RouteResult): RouteOptions {
-  const natur = hardestGrade === 'natur';
-  const maxGrade: MaxGrade = natur ? 'black' : hardestGrade === 'red' || hardestGrade === 'black' ? hardestGrade : 'blue';
-  return { maxGrade, includeNatur: natur };
-}
-
 /**
  * True when this route must not be drawn (04, invariant 6): it rides a lift down at an hour nobody has verified,
  * or it ends where such a ride is the only way home. Going up, the route itself holds no download at all, so the
- * edges alone would not show it. Pass the skier's own options. Without them the most careful reading applies, which
- * may also refuse a summit that a black-run skier could leave on skis.
+ * edges alone would not show it. The options are the skier's own and have no default: a run closed today can turn
+ * a summit with a way down into one without.
  */
-export function isUnverifiedDownloadRoute(graph: SkiGraph, route: RouteResult, o: RouteOptions = rulesBehind(route)): boolean {
+export function isUnverifiedDownloadRoute(graph: SkiGraph, route: RouteResult, options: RouteOptions): boolean {
   if (!route.ok) return false;
   const onRoute = new Set(route.edgeIds);
   if (graph.edges.some((e) => onRoute.has(e.id) && isUnverifiedDownload(e))) return true;
   const end = graph.hubs.find((h) => h.id === route.to)?.nodeId ?? route.to;
-  if (verifiedWayHome(graph, o).has(end)) return false;
-  return reachableFrom(graph, HOME_HUB, withAids(o), 'backward').has(end);
+  if (verifiedWayHome(graph, options).has(end)) return false;
+  return reachableFrom(graph, HOME_HUB, withAids(options), 'backward').has(end);
 }

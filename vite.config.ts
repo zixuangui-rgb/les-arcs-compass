@@ -82,7 +82,7 @@ export default defineConfig(({ command, isPreview }) => {
           clientsClaim: true,
           globPatterns: ['**/*.{js,css,html,svg,png,webp,json,woff2}'],
           // Offline, any page the cache does not know becomes index.html. The rescue page must stay itself.
-          navigateFallbackDenylist: [/sos\.html$/],
+          navigateFallbackDenylist: [/\/sos\.html(?:$|\?)/],
           // That list is matched against path and query. Chat apps add a query of their own, and sos.html?from=x would be
           // the app again. No page here depends on its query for its content, so the cache answers whatever follows the ?.
           ignoreURLParametersMatching: [/^/],

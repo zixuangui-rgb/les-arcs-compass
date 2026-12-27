@@ -2,22 +2,23 @@
  * Where the modules meet. Each of them can be right on its own while the app still sends someone onto a closed
  * run, passes a demo off as a real appointment, or loses the position of someone hurt.
  */
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { describeNearby, fixAge, nationalPhone, telHref } from '../src/components/help/FrenchCardOverlay';
-import { frenchCards, HelpPanel, locationMessage } from '../src/components/help/HelpPanel';
-import { buildMeetupCard, shareMessage } from '../src/components/meetup/MeetupCardModal';
-import { followPhone, MeetupPanel, ownSquad, squadsFor } from '../src/components/meetup/MeetupPanel';
-import { closureIdsFor, RouteBriefView } from '../src/components/route/RouteBriefView';
-import { departureAt, heldDeparture, hintForDestination, hintForPlace } from '../src/components/route/RoutePanel';
-import { DEFAULT_PROFILE } from '../src/components/shell/ProfileSheet';
-import type { SkiProfile } from '../src/components/shell/ProfileSheet';
 import { groupClosedEdges } from '../src/engine/closures';
 import { computeMeetupPlans, computeReturnToUCPA, decodeMeetupPlan, encodeMeetupPlan, findRoute } from '../src/engine/router';
 import type { GpsMatchResult, RouteResult, RouteStep, SharedMeetup } from '../src/engine/types';
 import { isFresh, parseClosed, toFix, toggleClosed, toggleClosedGroup } from '../src/hooks/useResortState';
+import { buildMeetupCard, shareMessage } from '../src/state/meetupCard';
+import { DEFAULT_PROFILE } from '../src/state/profile';
+import type { SkiProfile } from '../src/state/profile';
+import { describeNearby, fixAge, frenchCards, locationMessage, nationalPhone, telHref } from '../src/state/sosFormat';
+import { closureIdsFor, departureAt, followPhone, heldDeparture, hintForDestination, hintForPlace, ownSquad, squadsFor } from '../src/state/stepState';
+import { arrivalOf } from '../src/v2/meetupModel';
+import { ArrivalStrip } from '../src/v2/MeetupStrip';
+import { buildRoute } from '../src/v2/routeModel';
+import { RouteStrip } from '../src/v2/RouteStrip';
 import { at, byId, display, graph, HUBS } from './helpers';
 
 const DAY = '2026-12-28';
@@ -129,10 +130,7 @@ describe('a meetup link', () => {
     const shared = decodeMeetupPlan(encodeMeetupPlan(agreed).hash, graph, DAY);
     if (!shared.ok) throw new Error(shared.error);
     const html = renderToStaticMarkup(
-      createElement(MeetupPanel, {
-        graph, profile: DEFAULT_PROFILE, clockMinutes: at('10:00'), incomingSharedPlan: shared,
-        onDismissIncoming: () => {}, onSelectPlan: () => {}, onNavigateToHub: () => {}, onReturnHome: () => {},
-      }),
+      createElement(ArrivalStrip, { solid: false, wechat: false, view: arrivalOf(graph, shared, DAY, at('10:00')), onGo: () => {}, onClose: () => {} }),
     );
     for (const text of ['等到 12:45', '记下了 · 关闭', '导航去汇合点']) expect(html).toContain(text);
   });
@@ -156,7 +154,7 @@ describe('who holds the phone', () => {
   });
 });
 
-describe('the last position on the help tab', () => {
+describe('the last position on the rescue page', () => {
   const taken = Date.UTC(2026, 11, 28, 13, 32);
   const fix = toFix({ coords: { latitude: 45.57, longitude: 6.8, accuracy: 12 }, timestamp: taken }, taken)!;
   const later = taken + 6 * 60_000;
@@ -186,13 +184,13 @@ describe('the last position on the help tab', () => {
 describe('rescue numbers', () => {
   const { info } = display;
 
-  it('are read from the curated data everywhere on the help tab', () => {
+  it('are read from the curated data everywhere', () => {
     const cards = frenchCards({ ...info, pisteRescuePhone: '+33 (0)4 11 22 33 44' });
     for (const text of [cards.injured.fr, cards.injured.zh]) expect(text).toContain('04\u00a011\u00a022\u00a033\u00a044');
-    for (const file of ['HelpPanel', 'FrenchCardOverlay']) {
-      const source = readFileSync(new URL(`../src/components/help/${file}.tsx`, import.meta.url), 'utf8');
-      expect(source, file).not.toMatch(/79\D{0,8}07\D{0,8}85|\b112\b/);
-    }
+    const src = new URL('../src/', import.meta.url);
+    const files = ['App.tsx', ...['v2', 'copy', 'state', 'sos', 'hooks'].flatMap((dir) => readdirSync(new URL(dir, src)).map((f) => `${dir}/${f}`))];
+    expect(files.length).toBeGreaterThan(30);
+    for (const file of files) expect(readFileSync(new URL(file, src), 'utf8'), file).not.toMatch(/79\D{0,8}07\D{0,8}85|\b112\b/);
   });
 
   it('dial from any country and read like a French number', () => {
@@ -202,19 +200,15 @@ describe('rescue numbers', () => {
   });
 
   it('come before anything that has to be opened first', () => {
-    const html = renderToStaticMarkup(
-      createElement(HelpPanel, {
-        info, lastFix: null, lastMatch: null, gpsStatus: 'idle', gpsError: null,
-        onRequestGps: () => {}, onOpenReturnHome: () => {}, onOpenSummitRoute: () => {},
-      }),
-    );
+    // Filled in by the build; v2-classify-and-signpost.test.ts checks the numbers themselves.
+    const html = readFileSync(new URL('../sos.html', import.meta.url), 'utf8');
     const triage = html.indexOf('有人受伤');
-    for (const phone of [info.pisteRescuePhone, info.emergencyPhone]) {
-      const link = html.indexOf(`href="${telHref(phone)}"`);
+    for (const phone of ['%%PISTE_RESCUE_TEL%%', '%%EMERGENCY_TEL%%']) {
+      const link = html.indexOf(`href="tel:${phone}"`);
       expect(link).toBeGreaterThan(-1);
       expect(link).toBeLessThan(triage);
     }
-    expect(html).toContain('本工具完全离线运行，不会自动替你通知救援，请直接拨打电话或向旁人出示法语卡。');
+    expect(html).toContain('离线运行，不会自动报警。拨号需要手机信号。');
   });
 });
 
@@ -232,19 +226,23 @@ describe('stepping through a route', () => {
     expect(departureAt('plan', at('20:00'))).toBe(at('09:30'));
   });
 
-  it('shrinks to one line of controls when the map needs the room', () => {
-    const route = routes.find((r) => r.steps.length >= 3)!;
-    const render = (sheetSize: 'peek' | 'half') =>
+  it('shows one step at a time, and leaves the mountain to the rest', () => {
+    const model = buildRoute({ graph, from: 'arc-2000-bowl', goal: 'ucpa-1600', options: blue, departAt: at('14:00') });
+    const last = model.steps.length - 1;
+    expect(last).toBeGreaterThanOrEqual(2);
+    const render = (step: number) =>
       renderToStaticMarkup(
-        createElement(RouteBriefView, {
-          route, graph, activeStepIndex: 1, closedEdgeIds: [], profile: DEFAULT_PROFILE, sheetSize,
-          onSelectStep: () => {}, onStepThrough: () => {}, onToggleClosedEdges: () => {}, onShowStepOnMap: () => {},
+        createElement(RouteStrip, {
+          solid: false, graph, model, step, clusters: new Set<string>(), origin: '从 Arc 2000 出发', rescuePhone: display.info.pisteRescuePhone, notice: null, canClose: true,
+          onStep: () => {}, onOrigin: () => {}, onChangeSkill: () => {}, onClosed: () => {}, onNotice: () => {}, onChoose: () => {},
         }),
       );
-    const peek = render('peek');
-    for (const text of [`2/${route.steps.length}`, '上一段', '下一段', '全程']) expect(peek).toContain(text);
-    expect(peek).not.toContain('在地图上看这一段');
-    expect(render('half')).toContain('在地图上看这一段');
+    for (const text of [`2 / ${last + 1} · `, '上一段', '下一段']) expect(render(1)).toContain(text);
+    expect(render(1).match(/<h2/g)).toHaveLength(1);
+    expect(render(0)).not.toContain('上一段');
+    expect(render(0)).toContain('从 Arc 2000 出发');
+    expect(render(1)).not.toContain('从 Arc 2000 出发');
+    expect(render(last)).not.toContain('下一段');
   });
 });
 

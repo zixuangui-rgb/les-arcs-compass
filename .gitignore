@@ -9,3 +9,7 @@ test-results
 coverage
 *.tsbuildinfo
 data/raw-cache
+
+# Python caches
+__pycache__/
+*.pyc

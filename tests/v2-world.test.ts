@@ -1,19 +1,23 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
-import { PerspectiveCamera } from 'three';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { InstancedMesh, PerspectiveCamera, type InstancedBufferGeometry, type Mesh, type Object3D } from 'three';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { classifyLifts, classifyPistes, isUnverifiedDownloadRoute } from '../src/engine/classify';
 import { computeReturnToUCPA, findRoute } from '../src/engine/router';
-import type { ReturnPlan, RouteResult } from '../src/engine/types';
+import type { ReturnPlan, RouteOptions, RouteResult } from '../src/engine/types';
+import { AlpineWorld, MAX_DRAW_CALLS } from '../src/world/AlpineWorld';
 import { createFrame, FWD, RIGHT, type Frame, type TerrainMeta } from '../src/world/frame';
 import { Heightfield, MESH_N } from '../src/world/heightfield';
 import { LANDMARKS, onScreen, placesOf, projectLandmarks } from '../src/world/landmarks';
 import { buildLineSet, screenArc } from '../src/world/lineGeometry';
+import { LineLayer } from '../src/world/lines';
 import { RenderLoop } from '../src/world/loop';
 import { decodeHeightPng, decodePng } from '../src/world/png16';
 import { applyView, effectiveVFovDeg, GLIDE_MS, hFovDeg, hops, projectPoint, Rig, RIG_EDGES } from '../src/world/rig';
 import { isActive, SceneAdapter, WALK_MAX_M } from '../src/world/sceneAdapter';
+import { buildTerrain, sharedUniforms, type TerrainTextures } from '../src/world/terrain';
 import { PisteVisualState as S, VIEWPOINTS, type LiftClass, type PisteClass, type ScenePlan, type SceneReturn } from '../src/world/types';
-import { byId, display, graph } from './helpers';
+import { byId, display, graph, HUBS, lift } from './helpers';
 
 const root = new URL('../public/terrain-v2/', import.meta.url);
 const bytes = (name: string): ArrayBuffer => new Uint8Array(readFileSync(new URL(name, root))).buffer;
@@ -399,6 +403,73 @@ describe('scene adapter', () => {
     expect(active(a)).toBe(0);
   });
 
+  /** As the interface hands it over: classified from the start of the route. */
+  const real = (from: string, plan: ScenePlan, o: RouteOptions) => ({ pistes: classifyPistes(graph, from, o), lifts: classifyLifts(graph, from, o), plan });
+
+  it('9. does not draw the way up to a summit that only an unverified ride leaves, flag or no flag', () => {
+    for (const maxGrade of ['blue', 'red', 'black'] as const) {
+      const o = { maxGrade };
+      const route = findRoute(graph, 'ucpa-1600', 'aiguille-rouge-summit', o);
+      expect(route.ok && !route.usesDownload && route.edgeIds.includes(lift('Aiguille Rouge').id)).toBe(true);
+      const a = adapter();
+      const s = a.apply(real('ucpa-1600', { kind: 'route', route }, o));
+      if (maxGrade === 'black') {
+        expect(s.activeCount).toBeGreaterThan(0);
+        // The flag alone is enough, whatever the lifts say.
+        expect(a.apply(real('ucpa-1600', { kind: 'route', route, unverifiedDownload: true }, o)).activeCount).toBe(0);
+      } else expect([maxGrade, s.activeCount, s.walks.length, active(a)]).toEqual([maxGrade, 0, 0, 0]);
+    }
+    // One lift that is anything but safe, or not classified at all, takes the whole route away.
+    const route = findRoute(graph, 'ucpa-1600', 'arc-1800-mille8', { maxGrade: 'blue' });
+    const ride = route.edgeIds.find((id) => byId.get(id)!.kind === 'lift')!;
+    expect(adapter().apply(input({ kind: 'route', route })).activeCount).toBeGreaterThan(0);
+    for (const c of ['closed', 'over_limit', 'unreachable', null] as const) {
+      const lifts = new Map(safeLifts);
+      if (c === null) lifts.delete(ride);
+      else lifts.set(ride, c);
+      expect(adapter().apply({ ...input({ kind: 'route', route }), lifts }).activeCount, String(c)).toBe(0);
+    }
+  });
+
+  it('10. still draws every other way between two places, classified from its start', () => {
+    let drawn = 0;
+    const a = adapter();
+    for (const maxGrade of ['blue', 'red', 'black'] as const) for (const from of HUBS) {
+      const o = { maxGrade };
+      const classes = real(from, { kind: 'idle' }, o);
+      for (const to of HUBS) {
+        const route = findRoute(graph, from, to, o);
+        if (!route.ok || !route.edgeIds.some((id) => byId.get(id)!.kind !== 'walk')) continue;
+        const refused = isUnverifiedDownloadRoute(graph, route, o);
+        const { activeCount } = a.apply({ ...classes, plan: { kind: 'route', route } });
+        expect(activeCount > 0, `${maxGrade} ${from} -> ${to}`).toBe(!refused);
+        if (!refused) drawn++;
+      }
+    }
+    expect(drawn).toBeGreaterThan(100);
+  });
+
+  it('11. goes quiet as a whole when muted', () => {
+    const a = adapter();
+    const idle = real('ucpa-1600', { kind: 'idle' }, { maxGrade: 'blue' });
+    a.apply(idle);
+    const lit = a.edges.filter((e) => a.stateOf(e.id) === S.SAFE_REACHABLE);
+    expect(new Set(lit.map((e) => e.kind))).toEqual(new Set(['piste', 'lift']));
+    const before = [...a.current.states];
+    a.apply({ ...idle, muted: true });
+    expect(count(a, (s) => s === S.SAFE_REACHABLE)).toBe(0);
+    expect(active(a)).toBe(0);
+    // Only what was lit has changed: a closed run still looks closed.
+    before.forEach((s, i) => expect(a.current.states[i]).toBe(s === S.SAFE_REACHABLE ? S.OVER_LIMIT_TRACE : s));
+    // A route that is refused after dark leaves nothing bright behind.
+    const route = findRoute(graph, 'ucpa-1600', 'aiguille-rouge-summit', { maxGrade: 'blue' });
+    a.apply({ ...idle, plan: { kind: 'route', route }, muted: true });
+    expect(count(a, (s) => s === S.SAFE_REACHABLE || isActive(s))).toBe(0);
+    // The walk or the bus home is still shown.
+    a.apply({ ...idle, plan: { kind: 'return', plan: home() }, muted: true });
+    expect(active(a)).toBeGreaterThan(0);
+  });
+
   it('marks both squads, their shared part, and the current step', () => {
     const route = (from: string, maxGrade: 'blue' | 'black') => findRoute(graph, from, 'ucpa-1600', { maxGrade });
     const [x, y] = [route('arc-1950', 'black'), route('arc-1800-mille8', 'blue')];
@@ -441,6 +512,158 @@ describe('line geometry', () => {
     const arc = screenArc(set, edges, rig.viewAt('front-core'));
     expect(arc.every(Number.isFinite)).toBe(true);
     for (let i = 0; i < edges.length; i++) for (let k = set.start[i]! * 2 + 2; k < set.start[i + 1]! * 2; k += 2) expect(arc[k]).toBe(arc[k - 1]);
+  });
+
+  it('draws at most 300,000 triangles in all passes together, whatever band squad B gets', () => {
+    const adapter = new SceneAdapter(graph, display);
+    const set = buildLineSet(frame, field, display, adapter.edges);
+    const rig = new Rig(meta);
+    const lines = new LineLayer(frame, field, set, {}, rig.viewAt('front-core'), adapter.edges);
+    const ground = buildTerrain(frame, field, {});
+    // Counted like the GPU does: every instance of every visible mesh.
+    const triangles = (group: Object3D) =>
+      (group.children as Mesh[]).filter((m) => m.visible).reduce((sum, m) => {
+        const g = m.geometry as InstancedBufferGeometry;
+        return sum + ((g.index ?? g.attributes.position!).count / 3) * (m instanceof InstancedMesh ? m.count : (g.instanceCount ?? 1));
+      }, 0);
+    expect(triangles(ground.group)).toBe(163_363); // what WebGL reported in docs/v2/webgl-gate3/report.json
+
+    const pistes = new Map(graph.edges.filter((e) => e.kind === 'piste').map((e) => [e.id, 'safe' as PisteClass]));
+    const lifts = new Map(graph.edges.filter((e) => e.kind === 'lift' && !e.isDownload).map((e) => [e.id, 'safe' as LiftClass]));
+    const pieces = (state: number) => adapter.current.states.reduce((n, s, i) => n + (s === state ? set.start[i + 1]! - set.start[i]! : 0), 0);
+    const show = (a: RouteResult, b: RouteResult) => adapter.apply({ pistes, lifts, plan: { kind: 'meetup', a, b } });
+    // The longest band of any meetup between two places, and the longest one with all three kinds of band.
+    let worst = { n: 0, a: null as RouteResult | null, b: null as RouteResult | null };
+    let apart = worst;
+    for (const maxGrade of ['blue', 'red', 'black'] as const) for (const to of HUBS) {
+      const routes = HUBS.map((from) => [findRoute(graph, from, to, { maxGrade: 'black' }), findRoute(graph, from, to, { maxGrade })] as const);
+      for (const [a] of routes) for (const [, b] of routes) {
+        if (!a.ok || !b.ok || a.from === b.from) continue;
+        show(a, b);
+        const n = pieces(S.ACTIVE_B);
+        if (n > worst.n) worst = { n, a, b };
+        if (n > apart.n && pieces(S.ACTIVE_A) > 0 && pieces(S.ACTIVE_AB) > 0) apart = { n, a, b };
+      }
+    }
+    const hollow = lines.group.children.find((m) => m.name === 'squad B hollow') as Mesh<InstancedBufferGeometry>;
+    const total = ({ a, b }: typeof worst) => {
+      lines.setState(show(a!, b!));
+      expect(hollow.visible).toBe(true);
+      expect(hollow.geometry.instanceCount).toBe(pieces(S.ACTIVE_B));
+      return triangles(ground.group) + triangles(lines.group);
+    };
+    expect(total(worst)).toBeLessThanOrEqual(300_000);
+    expect(total(apart)).toBeLessThanOrEqual(296_000);
+
+    // The small buffer holds squad B's own pieces, complete and in the same order as the full one.
+    const full = (lines.group.children.find((m) => m.name === 'line cores') as Mesh<InstancedBufferGeometry>).geometry;
+    const own = [...Array(full.instanceCount).keys()].filter((k) => full.attributes.iMeta!.getX(k) === S.ACTIVE_B);
+    expect(own).toHaveLength(hollow.geometry.instanceCount);
+    expect(Object.keys(hollow.geometry.attributes).sort()).toEqual(Object.keys(full.attributes).sort());
+    for (const name of ['iP0', 'iP1', 'iNormal', 'iArc', 'iOrder', 'iMeta']) {
+      const [from, to] = [full.attributes[name]!, hollow.geometry.attributes[name]!];
+      expect(to.count).toBe(own.length);
+      expect(own.every((k, i) => [...Array(from.itemSize).keys()].every((c) => from.getComponent(k, c) === to.getComponent(i, c))), name).toBe(true);
+    }
+    // And it goes away with the meetup.
+    lines.setState(adapter.apply({ pistes, lifts, plan: { kind: 'idle' } }));
+    expect([hollow.visible, hollow.geometry.instanceCount]).toEqual([false, 0]);
+    lines.dispose();
+    ground.dispose();
+  });
+});
+
+describe('AlpineWorld without a screen', () => {
+  /** The real methods on the real mountain; only the canvas and WebGL are missing. */
+  let set: ReturnType<typeof buildLineSet>;
+  beforeAll(() => {
+    set = buildLineSet(frame, field, display, new SceneAdapter(graph, display).edges);
+  });
+  const world = (more: Record<string, unknown> = {}) => {
+    const adapter = new SceneAdapter(graph, display);
+    const rig = new Rig(meta);
+    rig.resize(390, 844);
+    const fields = { frame, field, rig, adapter, places: placesOf(meta), set, options: { graph }, ...more };
+    const w = Object.create(AlpineWorld.prototype) as AlpineWorld;
+    for (const [key, value] of Object.entries(fields)) Object.defineProperty(w, key, { value, writable: true });
+    return w;
+  };
+
+  it('looks at a place from where it can be seen', () => {
+    const w = world();
+    expect(Object.fromEntries(HUBS.map((h) => [h, w.bestViewpointForHub(h)]))).toEqual({
+      'ucpa-1600': 'front-core', 'arc-1600-front': 'front-core', 'arc-1800-mille8': 'front-1800', 'arc-1950': 'back-bowl', 'arc-2000-bowl': 'back-bowl',
+      'col-de-la-chal': 'front-1800', 'plan-peisey': 'front-peisey', 'aiguille-rouge-summit': 'back-bowl', 'villaroger-base': 'back-bowl'
+    });
+  });
+
+  it('shows every step that any viewpoint can show', () => {
+    const w = world();
+    const seen = (ids: readonly string[], at: (typeof VIEWPOINTS)[number]) => {
+      const view = w.rig.viewAt(at);
+      const { adapter } = w as unknown as { adapter: SceneAdapter };
+      let n = 0;
+      for (const id of ids) {
+        const i = adapter.indexOf(id);
+        if (i === undefined) continue;
+        for (let k = set.start[i]! * 3; k < set.start[i + 1]! * 3; k += 3) {
+          const p = { x: set.p0[k]!, y: set.p0[k + 1]! + 3, z: set.p0[k + 2]! };
+          if (onScreen(view, projectPoint(view, p.x, p.y, p.z)) && field.checkSightline(view, p)) n++;
+        }
+      }
+      return n;
+    };
+    let shown = 0;
+    for (const from of HUBS) for (const step of findRoute(graph, from, 'ucpa-1600', { maxGrade: 'blue' }).steps) {
+      const best = w.bestViewpointForEdges(step.edgeIds);
+      const counts = VIEWPOINTS.map((v) => seen(step.edgeIds, v));
+      // A handful of pieces can fall between two samples.
+      if (Math.max(...counts) < 10) continue;
+      shown++;
+      expect(seen(step.edgeIds, best), `${step.name} from ${from}: ${best}, ${counts.join()}`).toBeGreaterThanOrEqual(Math.max(...counts) * 0.8);
+    }
+    expect(shown).toBeGreaterThan(10);
+  });
+
+  it('goes to the bus stop, not to where the bus arrives, and stays put for what it does not know', () => {
+    const w = world();
+    const bus = graph.edges.find((e) => e.kind === 'navette' && e.from === graph.hubs.find((h) => h.id === 'arc-1950')!.nodeId)!;
+    expect(w.bestViewpointForEdges([bus.id])).toBe('back-bowl');
+    w.rig.goTo('front-peisey', true);
+    expect([w.bestViewpointForEdges([]), w.bestViewpointForEdges(['nobody']), w.bestViewpointForHub('nowhere')]).toEqual(Array(3).fill('front-peisey'));
+  });
+
+  it('falls back to the still image when a frame costs too many draw calls', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const run = (calls: number) => {
+        const onContextLost = vi.fn();
+        const onFrame = vi.fn();
+        let next: ((now: number) => void) | null = null;
+        let frames = 0;
+        const w = world({
+          options: { graph, onContextLost, onFrame }, losses: 0, shownAt: 'front-core', bare: false, camera: new PerspectiveCamera(),
+          uniforms: sharedUniforms(frame, {} as TerrainTextures), lines: { settle: () => undefined, group: {} },
+          renderer: { render: () => frames++, info: { render: { calls } } }
+        });
+        const draw = (w as unknown as { render(now: number, moving: boolean): void }).render.bind(w);
+        const loop = new RenderLoop({ step: () => false, render: draw, host: { requestFrame: (f) => ((next = f), 1), cancelFrame: () => (next = null), hidden: () => false } });
+        Object.defineProperty(w, 'loop', { value: loop });
+        for (let i = 0; i < 3; i++) {
+          loop.invalidate();
+          const f = next as ((now: number) => void) | null;
+          next = null;
+          f?.(i * 16);
+        }
+        return { frames, lost: onContextLost.mock.calls, shown: onFrame.mock.calls.length };
+      };
+      expect(run(MAX_DRAW_CALLS)).toEqual({ frames: 3, lost: [], shown: 3 });
+      expect(error).not.toHaveBeenCalled();
+      expect(run(MAX_DRAW_CALLS + 1)).toEqual({ frames: 1, lost: [[1]], shown: 0 });
+      expect(error).toHaveBeenCalledTimes(1);
+    } finally {
+      error.mockRestore();
+    }
   });
 });
 
@@ -644,7 +867,7 @@ describe('source rules', () => {
   });
 
   it('keeps three out of everything the still image needs', () => {
-    for (const name of ['types.ts', 'frame.ts', 'png16.ts', 'heightfield.ts', 'landmarks.ts', 'rig.ts', 'loop.ts', 'sceneAdapter.ts', 'lineGeometry.ts']) {
+    for (const name of ['types.ts', 'frame.ts', 'png16.ts', 'heightfield.ts', 'landmarks.ts', 'rig.ts', 'loop.ts', 'sceneAdapter.ts', 'lineGeometry.ts', 'viewpoint.ts']) {
       expect(code[name], name).not.toMatch(/from 'three'/);
     }
   });

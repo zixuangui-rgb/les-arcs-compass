@@ -5,17 +5,13 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import * as FrenchCardOverlay from '../src/components/help/FrenchCardOverlay';
-import * as HelpPanel from '../src/components/help/HelpPanel';
-import * as MeetupCardModal from '../src/components/meetup/MeetupCardModal';
-import * as MeetupPanel from '../src/components/meetup/MeetupPanel';
-import * as RouteBriefView from '../src/components/route/RouteBriefView';
-import * as RoutePanel from '../src/components/route/RoutePanel';
-import * as ProfileSheet from '../src/components/shell/ProfileSheet';
 import {
   closingLabel,
+  formatStepHeader,
   formatStepSignpost,
+  isBorrowedStep,
   junctionSignpost,
+  leaveWarning,
   originSignpost,
   RETURN_COPY,
   returnSignpost,
@@ -63,20 +59,20 @@ describe('state without a screen', () => {
     for (const file of files) expect(read(file), file).not.toMatch(/['"](?:@\/|(?:\.\.?\/)+)components\//);
   });
 
-  it('is what the v1 components hand on, not a second copy', () => {
-    const pairs: [Record<string, unknown>, Record<string, unknown>, string[]][] = [
-      [ProfileSheet, profile, ['DEFAULT_PROFILE', 'CEILING_LABEL', 'EQUIPMENT_LABEL']],
-      [MeetupCardModal, meetupCard, ['parisToday', 'buildMeetupCard', 'shareMessage']],
-      [MeetupPanel, stepState, ['followPhone', 'ownSquad', 'squadsFor']],
-      [RouteBriefView, stepState, ['closureIdsFor']],
-      [RoutePanel, stepState, ['departureAt', 'heldDeparture', 'hintForDestination', 'hintForPlace']],
-      [FrenchCardOverlay, sosFormat, ['telHref', 'nationalPhone', 'fixAge', 'describeNearby']],
-      [HelpPanel, sosFormat, ['frenchCards', 'locationMessage']],
+  it('has one home for each of these, and no second copy anywhere in src', () => {
+    const owners: [string, Record<string, unknown>, string[]][] = [
+      ['src/state/profile.ts', profile, ['DEFAULT_PROFILE', 'CEILING_LABEL', 'EQUIPMENT_LABEL']],
+      ['src/state/meetupCard.ts', meetupCard, ['parisToday', 'buildMeetupCard', 'shareMessage']],
+      ['src/state/stepState.ts', stepState, ['followPhone', 'ownSquad', 'squadsFor', 'closureIdsFor', 'departureAt', 'heldDeparture', 'hintForDestination', 'hintForPlace']],
+      ['src/state/sosFormat.ts', sosFormat, ['telHref', 'nationalPhone', 'fixAge', 'describeNearby', 'frenchCards', 'locationMessage']],
     ];
-    for (const [component, state, names] of pairs)
+    const files = readdirSync(`${ROOT}src`, { recursive: true, encoding: 'utf8' }).filter((f) => /\.tsx?$/.test(f)).map((f) => `src/${f}`);
+    const sources = files.map((file) => [file, read(file)] as const);
+    for (const [owner, module, names] of owners)
       for (const name of names) {
-        expect(state[name], name).toBeDefined();
-        expect(component[name], name).toBe(state[name]);
+        expect(module[name], name).toBeDefined();
+        const defined = sources.filter(([, text]) => new RegExp(`(?:function|const|let)\\s+${name}\\b`).test(text)).map(([file]) => file);
+        expect(defined, name).toEqual([owner]);
       }
   });
 
@@ -217,6 +213,26 @@ describe('classifyLifts', () => {
   });
 });
 
+describe('the skier\'s own settings', () => {
+  it('count for the way home: a closed run or an avoided drag lift can take it away', () => {
+    const summit = lift('Aiguille Rouge').id;
+    const closedEdgeIds = graph.edges.filter((e) => e.kind === 'piste' && e.grade === 'black').map((e) => e.id);
+    const open: RouteOptions = { maxGrade: 'black' };
+    const shut: RouteOptions = { ...open, closedEdgeIds };
+    expect(classifyLifts(graph, HOME, open).get(summit)).toBe('safe');
+    expect(classifyLifts(graph, HOME, shut).get(summit)).toBe('unreachable');
+    const up = findRoute(graph, HOME, 'aiguille-rouge-summit', shut);
+    expect(up.ok).toBe(true);
+    // The same way up, judged by what is open today.
+    expect([open, shut].map((o) => isUnverifiedDownloadRoute(graph, up, o))).toEqual([false, true]);
+    // Out of Villaroger on blue, the way on needs a drag lift.
+    for (const name of ['Villaroger', 'Droset'])
+      expect([true, false].map((avoidDragLifts) => classifyLifts(graph, HOME, { maxGrade: 'blue', avoidDragLifts }).get(lift(name).id)), name).toEqual(['unreachable', 'safe']);
+    // @ts-expect-error The options are required: leaving them out must not compile.
+    expect(() => isUnverifiedDownloadRoute(graph, up)).toBeTypeOf('function');
+  });
+});
+
 describe('isUnverifiedDownloadRoute', () => {
   const to = (hub: string, o: RouteOptions) => findRoute(graph, HOME, hub, o);
 
@@ -225,7 +241,6 @@ describe('isUnverifiedDownloadRoute', () => {
       const route = to('aiguille-rouge-summit', { maxGrade });
       expect(route.ok && !route.usesDownload).toBe(true);
       expect(isUnverifiedDownloadRoute(graph, route, { maxGrade })).toBe(true);
-      expect(isUnverifiedDownloadRoute(graph, route)).toBe(true);
     }
     expect(isUnverifiedDownloadRoute(graph, to('aiguille-rouge-summit', { maxGrade: 'black' }), { maxGrade: 'black' })).toBe(false);
   });
@@ -273,7 +288,22 @@ describe('signs for a step', () => {
     expect(formatStepSignpost(graph, borrowed, { ...next, kind: 'navette', name: 'Navette', fromName: 'Arc 1950' }, traps)).toBe('滑向 Arc 1950 班车站');
   });
 
-  // Runs that are mostly trap but longer than a connector. 06, 3.2: report them as data, do not paper over them.
+  it('heads a borrowed connector with its length, and never with a sign to follow', () => {
+    const { steps } = findRoute(graph, 'n150558623', 'arc-1800-mille8', blue);
+    expect(steps.map((s) => isBorrowedStep(s, traps))).toEqual([true, false, false, false, false]);
+    expect(steps.slice(0, 3).map((s, i) => formatStepHeader(i, steps.length, s, traps))).toEqual(['1 / 5 · 滑 109 m', '2 / 5 · 坐吊椅', '3 / 5 · 跟蓝牌']);
+    const [borrowed, ride, run3] = steps as [RouteStep, RouteStep, RouteStep];
+    const head = (s: RouteStep) => formatStepHeader(0, 1, s, traps);
+    // 120 m is the first length that keeps its name.
+    expect([119.9, 120].map((lengthM) => isBorrowedStep({ ...borrowed, lengthM }, traps))).toEqual([true, false]);
+    expect([119.9, 120].map((lengthM) => leaveWarning({ ...borrowed, lengthM }, traps) !== null)).toEqual([false, true]);
+    expect(head({ ...run3, name: null, lengthM: 340.4 })).toBe('1 / 1 · 滑 340 m');
+    expect(head({ ...run3, grade: 'natur' })).toBe('1 / 1 · 未压雪道');
+    expect(head({ ...ride, isDownload: true, liftType: 'cable_car' })).toBe('1 / 1 · 坐大缆车下行');
+    expect([head({ ...run3, kind: 'navette' }), head({ ...run3, kind: 'walk' })]).toEqual(['1 / 1 · 坐 Navette', '1 / 1 · 步行']);
+  });
+
+  // Runs that are mostly trap but longer than a connector: they keep their name and carry a warning.
   const KNOWN_LONG: Record<string, string[]> = { blue: ['Lys', 'Premiers Virages'], red: [], black: [] };
   it.each([
     ['blue', HUBS],
@@ -302,9 +332,11 @@ describe('signs for a step', () => {
           if (step.kind !== 'piste' || !step.edgeIds.some((id) => ids.has(id))) continue;
           if (step.lengthM >= 120) {
             if (step.name !== null && trapNames.has(step.name)) long.add(step.name);
+            if (!line.endsWith('，后段回不来，按指示转出')) throw new Error(`${from} -> ${to}: ${line}`);
             continue;
           }
           rewritten++;
+          if (!/^\d+ \/ \d+ · 滑 \d+ m$/.test(formatStepHeader(i, steps.length, step, ids))) throw new Error(`${from} -> ${to}: header`);
           if (!/^滑向 .|^沿雪滩衔接段前行$/.test(line) || [...trapNames].some((n) => big.includes(n))) throw new Error(`${from} -> ${to}: ${line}`);
         }
       }
@@ -344,6 +376,7 @@ describe('the way home in eight states', () => {
     expect(Object.keys(RETURN_COPY).sort()).toEqual(['after_dark', 'home', 'navette', 'no_route', 'on_time', 'tight', 'too_late', 'walk_home']);
     expect(lines(plan('home'))).toEqual(['到 UCPA 了。']);
     expect(lines(plan('on_time', { latestDepartureMinutes: at('15:10') }))).toEqual(['15:10 前动身。']);
+    expect(lines(plan('on_time'))).toEqual(['可滑回 UCPA。']);
     expect(lines(plan('tight', { latestDepartureMinutes: at('15:10') }))).toEqual(['现在动身。15:10 是最晚。']);
     expect(lines(plan('too_late'), { inVillage: true })).toEqual(['缆车和班车都赶不上了。', '留在室内，叫出租车。']);
     expect(lines(plan('too_late'))).toEqual(['滑回去来不及了。', '找缆车工作人员。']);
@@ -401,8 +434,8 @@ describe('the way home in eight states', () => {
 
 describe('the sources themselves', () => {
   it('list no run or lift by name', () => {
-    const names = [...new Set(graph.edges.filter((e) => e.kind !== 'navette').flatMap((e) => (e.name === null ? [] : [e.name])))].filter((n) => n.length > 3);
-    expect(names).toEqual(expect.arrayContaining(['Bois de Saule', 'Tommelet', 'Aiguille Rouge']));
+    const names = [...new Set(graph.edges.filter((e) => e.kind !== 'navette').flatMap((e) => (e.name === null ? [] : [e.name])))];
+    expect(names).toEqual(expect.arrayContaining(['Bois de Saule', 'Tommelet', 'Aiguille Rouge', 'Lys', 'KL']));
     for (const file of ['src/engine/classify.ts', 'src/copy/signpost.ts']) {
       const source = read(file);
       expect(names.filter((n) => new RegExp(`(?<![\\p{L}])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}])`, 'u').test(source)), file).toEqual([]);
@@ -445,6 +478,13 @@ describe('sos.html', () => {
     for (const text of ['<span>+33 4 79</span>', '<span>07 85 66</span>', '<span>112</span>', '离线运行，不会自动报警。拨号需要手机信号。']) expect(page).toContain(text);
     expect(() => built.inject('%%NOT_A_NUMBER%%')).toThrow(/NOT_A_NUMBER/);
     expect(built.inject('%%X%%', `${ROOT}index.html`)).toBe('%%X%%');
+  });
+
+  it('puts both numbers before every other link, and lets them be copied', () => {
+    const links = [...html.matchAll(/<a [^>]*href="([^"]+)"/g)].map((m) => m[1]);
+    expect(links.slice(0, 3)).toEqual(['tel:%%PISTE_RESCUE_TEL%%', 'tel:%%EMERGENCY_TEL%%', 'index.html']);
+    const number = /^\.number \{([^}]*)\}/m.exec(read('src/sos/sos.css'))![1]!;
+    expect(number).toMatch(/-webkit-user-select: text;\s*user-select: text;/);
   });
 
   it('says the same French as the app, without a script', () => {
@@ -494,8 +534,12 @@ describe('sos.html', () => {
     const { config } = built;
     expect(Object.keys(config.build!.rollupOptions!.input as Record<string, string>)).toEqual(['main', 'sos']);
     const source = read('vite.config.ts');
-    for (const text of ["globPatterns: ['**/*.{js,css,html,svg,png,webp,json,woff2}']", 'navigateFallbackDenylist: [/sos\\.html$/]', 'ignoreURLParametersMatching: [/^/]', "theme_color: '#6E95C2'", "background_color: '#F7F5F0'"])
+    for (const text of ["globPatterns: ['**/*.{js,css,html,svg,png,webp,json,woff2}']", 'navigateFallbackDenylist: [/\\/sos\\.html(?:$|\\?)/]', 'ignoreURLParametersMatching: [/^/]', "theme_color: '#6E95C2'", "background_color: '#F7F5F0'"])
       expect(source).toContain(text);
+    // Workbox matches the list against path and query.
+    const deny = new RegExp(/navigateFallbackDenylist: \[\/(.+)\/\]/.exec(source)![1]!);
+    const at = (page: string) => deny.test(`/les-arcs-compass/${page}`);
+    expect(['sos.html', 'sos.html?from=singlemessage', '', 'index.html?next=sos.html', 'xsos.html', 'sos.html5'].map(at)).toEqual([true, true, false, false, false, false]);
   });
 
   it('is linked from outside the React root', () => {
@@ -503,7 +547,10 @@ describe('sos.html', () => {
     expect(index).toMatch(/<div id="root"><\/div>\s*<a id="static-sos-link" href="sos\.html">SOS<\/a>/);
     expect(index).toContain('<meta name="theme-color" content="#6E95C2" />');
     for (const weight of [400, 700])
-      expect(index).toContain(`<link rel="preload" href="fonts/b612-${weight}-latin.woff2" as="font" type="font/woff2" crossorigin />`);
+      expect(index).toContain(`<link rel="preload" href="%BASE_URL%fonts/b612-${weight}-latin.woff2" as="font" type="font/woff2" crossorigin />`);
+    expect(index).toContain('<link rel="preload" href="%BASE_URL%stills-v2/front-core.webp" as="image" type="image/webp" />');
+    expect(existsSync(`${ROOT}public/stills-v2/front-core.webp`)).toBe(true);
+    expect(index).toContain('<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />');
   });
 });
 

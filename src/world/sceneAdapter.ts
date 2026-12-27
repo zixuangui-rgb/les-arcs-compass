@@ -3,6 +3,7 @@
  *
  * - `ReturnPlan.backup` is not in SceneReturn, so it cannot reach this file.
  * - A bus ride has no geometry: only ids of display pistes and lifts can become lines.
+ * - A way to a place is drawn whole or not at all, and only over lifts the engine calls safe.
  * - Every update starts from HIDDEN and only then applies the new answer.
  */
 import type { DisplayLift, DisplayPiste, PisteGrade, ReturnPlan, SkiEdge, SkiGraph } from '../engine/types';
@@ -96,6 +97,11 @@ export class SceneAdapter {
     return i === undefined ? S.HIDDEN : (this.state.states[i] as S);
   }
 
+  /** Position in `edges` of the line that shows this edge of the graph; a ride down shares the line of its lift. */
+  indexOf(id: string): number | undefined {
+    return this.index.get(this.graphEdges.get(id)?.isDownload ? baseId(id) : id);
+  }
+
   /** Everything off, at once. Call it before asking the engine for a new answer. */
   clear(): SceneState {
     const s = this.state;
@@ -120,13 +126,15 @@ export class SceneAdapter {
     return this.state;
   }
 
-  private paint({ pistes, lifts, plan, activeStepEdgeIds }: SceneInput): void {
+  private paint({ pistes, lifts, plan, muted, activeStepEdgeIds }: SceneInput): void {
     const s = this.state;
     this.edges.forEach((e, i) => {
       if (e.landmark) s.states[i] = S.OVER_LIMIT_TRACE;
       else if (e.kind === 'piste') s.states[i] = PISTE_STATE[pistes.get(e.id)!] ?? S.HIDDEN;
       else s.states[i] = LIFT_STATE[lifts.get(e.id)!] ?? S.HIDDEN;
     });
+    // Whatever the plan: a refused route must not leave bright lines behind either.
+    if (muted) this.quieten();
     if (plan.kind === 'idle') return;
 
     const shut = (id: string) => (pistes.get(id) ?? pistes.get(baseId(id)) ?? lifts.get(baseId(id))) === 'closed';
@@ -142,7 +150,9 @@ export class SceneAdapter {
     }
     if (plan.kind === 'route') {
       const ids = this.goalEdges(plan.route);
-      if (ids.length === 0 || ids.some(shut)) return;
+      // Going up, the summit lift itself gives the trap away: the engine does not call it safe.
+      const doubtful = (id: string) => this.graphEdges.get(id)?.kind === 'lift' && lifts.get(baseId(id)) !== 'safe';
+      if (plan.unverifiedDownload || ids.length === 0 || ids.some(shut) || ids.some(doubtful)) return;
       this.quieten();
       this.trace(ids, S.ACTIVE_A, current);
       return;
@@ -204,7 +214,7 @@ export class SceneAdapter {
       }
       endWalk();
       // Navette edges, and anything else without display geometry, end here.
-      const i = this.index.get(e?.isDownload ? baseId(id) : id);
+      const i = this.indexOf(id);
       if (!e || i === undefined || e.kind === 'navette' || this.unverifiedRideDown(id)) continue;
       const old = s.states[i]!;
       if (isActive(old)) {

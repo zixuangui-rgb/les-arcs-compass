@@ -28,14 +28,21 @@ export type SceneRoute = Pick<RouteResult, 'ok' | 'edgeIds'>;
 export type ScenePlan =
   | { kind: 'idle' }
   | { kind: 'return'; plan: SceneReturn }
-  | { kind: 'route'; route: SceneRoute }
+  /** `unverifiedDownload`: the answer of isUnverifiedDownloadRoute(). True = nothing is drawn. */
+  | { kind: 'route'; route: SceneRoute; unverifiedDownload?: boolean }
   | { kind: 'meetup'; a: SceneRoute; b: SceneRoute };
 
 export interface SceneInput {
   /** Per edge id. An id that is missing here stays HIDDEN. */
   pistes: ReadonlyMap<string, PisteClass>;
+  /**
+   * For a route, classify from where that route starts: one lift on it that is not `safe` and none of it is drawn.
+   * Classified from UCPA, the lifts out of Villaroger are out of reach and a good way back would be refused.
+   */
   lifts: ReadonlyMap<string, LiftClass>;
   plan: ScenePlan;
+  /** Past the last lift or after dark: nothing invites, every piste and lift is a quiet trace. */
+  muted?: boolean;
   /** Edges of the step on screen: full colour, the rest of the route is paler. Empty = all full. */
   activeStepEdgeIds?: readonly string[];
 }
