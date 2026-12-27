@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+  <!--
+    The page that has to work when nothing else does: no script, no network, no 3D, no app. The phone numbers are
+    filled in at build time from src/data/les-arcs-display.json (vite.config.ts). Never write one in here.
+    The French sentences are those of src/state/sosFormat.ts; a test compares them.
+  -->
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#F7F5F0" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="icon" type="image/svg+xml" href="%BASE_URL%favicon.svg" />
+    <link rel="stylesheet" href="/src/sos/sos.css" />
+    <title>SOS · Les Arcs</title>
+  </head>
+  <body>
+    <main id="sos">
+      <a class="action" href="index.html">返回</a>
+
+      <h1>雪道救援</h1>
+      <a class="number" href="tel:%%PISTE_RESCUE_TEL%%" aria-label="拨打雪道救援 %%PISTE_RESCUE_DISPLAY_1%% %%PISTE_RESCUE_DISPLAY_2%%">
+        <span>%%PISTE_RESCUE_DISPLAY_1%%</span>
+        <span>%%PISTE_RESCUE_DISPLAY_2%%</span>
+      </a>
+
+      <h2>欧洲急救</h2>
+      <a class="number" href="tel:%%EMERGENCY_TEL%%" aria-label="拨打欧洲急救 %%EMERGENCY_DISPLAY%%">
+        <span>%%EMERGENCY_DISPLAY%%</span>
+      </a>
+
+      <p>离线运行，不会自动报警。拨号需要手机信号。关掉飞行模式。</p>
+
+      <!-- Coordinates and copying need a script. Without one this stays empty: no button that does nothing. -->
+      <div id="sos-live"></div>
+
+      <h2>给旁边的人看</h2>
+      <ul>
+        <li><a href="#fr-stuck"><span lang="fr">Je suis bloqué(e)</span><span>我卡住了</span></a></li>
+        <li><a href="#fr-injured"><span lang="fr">Mon ami(e) est blessé(e)</span><span>有人受伤</span></a></li>
+        <li><a href="#fr-lost"><span lang="fr">Je suis perdu(e)</span><span>我迷路了</span></a></li>
+        <li><a href="#fr-download"><span lang="fr">Redescendre sans skier</span><span>坐缆车下来</span></a></li>
+      </ul>
+    </main>
+
+    <!-- Full screen through :target, so they open and close without a script. -->
+    <article class="card" id="fr-stuck">
+      <a class="action" href="#sos">返回</a>
+      <p class="fr" lang="fr">Je suis bloqué(e), je n'arrive pas à descendre. Pouvez-vous prévenir les pisteurs, s'il vous plaît&nbsp;?</p>
+      <p class="zh">我卡住了，下不去。能帮我通知巡逻队吗？</p>
+      <div data-fix lang="fr"></div>
+    </article>
+
+    <article class="card" id="fr-injured">
+      <a class="action" href="#sos">返回</a>
+      <p class="fr" lang="fr">Bonjour, mon ami(e) est blessé(e). Pouvez-vous appeler les secours sur pistes au %%PISTE_RESCUE_NATIONAL%%&nbsp;?</p>
+      <p class="zh">您好，我的朋友受伤了。能帮忙打 %%PISTE_RESCUE_NATIONAL%% 叫雪道救援吗？</p>
+      <div data-fix lang="fr"></div>
+    </article>
+
+    <article class="card" id="fr-lost">
+      <a class="action" href="#sos">返回</a>
+      <p class="fr" lang="fr">Bonjour, je suis un peu perdu(e). Comment rejoindre Arc&nbsp;1600 par les pistes bleues ou la navette gratuite&nbsp;?</p>
+      <p class="zh">您好，我有点迷路了。怎么走蓝道或坐免费班车回 Arc 1600？</p>
+      <div data-fix lang="fr"></div>
+    </article>
+
+    <article class="card" id="fr-download">
+      <a class="action" href="#sos">返回</a>
+      <p class="fr" lang="fr">Bonjour, peut-on redescendre en téléphérique sans skier&nbsp;?</p>
+      <p class="zh">您好，不滑雪的话，可以坐缆车下来吗？</p>
+    </article>
+
+    <script type="module" src="/src/sos/main.tsx"></script>
+  </body>
+</html>

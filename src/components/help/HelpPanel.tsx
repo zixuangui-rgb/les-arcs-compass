@@ -33,41 +33,14 @@ import {
   nationalPhone,
   telHref,
 } from './FrenchCardOverlay';
-import type { FrenchCard } from './FrenchCardOverlay';
+import { frenchCards, locationMessage } from '@/state/sosFormat';
+import type { FrenchCardId } from '@/state/sosFormat';
 
 /* ------------------------------------------------------------------ */
 /* Content                                                             */
 /* ------------------------------------------------------------------ */
 
-type FrenchCardId = 'injured' | 'stuck' | 'lost' | 'download';
-
-/** Phone numbers come from the curated data only. \u00a0 keeps French punctuation from breaking apart. */
-export const frenchCards = ({ pisteRescuePhone }: CuratedInfo): Record<FrenchCardId, FrenchCard> => ({
-  injured: {
-    title: '有人受伤',
-    fr: `Bonjour, mon ami(e) est blessé(e). Pouvez-vous appeler les secours sur pistes au ${nationalPhone(pisteRescuePhone)}\u00a0?`,
-    zh: `您好，我的朋友受伤了。能帮忙打 ${nationalPhone(pisteRescuePhone)} 叫雪道救援吗？`,
-    withLocation: true,
-  },
-  stuck: {
-    title: '我卡住了',
-    fr: "Je suis bloqué(e), je n'arrive pas à descendre. Pouvez-vous prévenir les pisteurs, s'il vous plaît\u00a0?",
-    zh: '我卡住了，下不去。能帮我通知巡逻队吗？',
-    withLocation: true,
-  },
-  lost: {
-    title: '我迷路了',
-    fr: 'Bonjour, je suis un peu perdu(e). Comment rejoindre Arc\u00a01600 par les pistes bleues ou la navette gratuite\u00a0?',
-    zh: '您好，我有点迷路了。怎么走蓝道或坐免费班车回 Arc 1600？',
-    withLocation: true,
-  },
-  download: {
-    title: '能不能坐缆车下来',
-    fr: 'Bonjour, peut-on redescendre en téléphérique sans skier\u00a0?',
-    zh: '您好，不滑雪的话，可以坐缆车下来吗？',
-    withLocation: false,
-  },
-});
+export { frenchCards, locationMessage };
 
 type TriageId = 'injured' | 'stuck' | 'lost';
 
@@ -375,16 +348,6 @@ function Step({ n, children }: { n: number; children: ReactNode }) {
       <span className="min-w-0 pt-0.5 text-body">{children}</span>
     </li>
   );
-}
-
-/** Ready to paste into a chat. The time travels with it: whoever reads it later must see how old it is. */
-export function locationMessage(fix: GpsFix, match: GpsMatchResult | null, now: number): string {
-  const nearby = describeNearby(match, fix);
-  return [
-    `我的位置：${formatCoordinates(fix)}，精度 ${accuracyLabel(fix, '未知')}。`,
-    nearby ? `${nearby.zh}。` : '',
-    `${fixAge(fix, now).zh}（法国时间）。`,
-  ].join('');
 }
 
 function LocationNote({ lastFix, lastMatch, gpsStatus, gpsError, onRequestGps }: LocationProps) {

@@ -14,74 +14,13 @@ import {
   SnowboardIcon,
   UcpaChaletIcon,
 } from '@/components/icons/AlpineIcons';
+import { DAY, formatClock, useMountainClock } from '@/state/mountainClock';
+import type { MountainClock } from '@/state/mountainClock';
 import { CEILING_LABEL, EQUIPMENT_LABEL, ProfileSheet } from './ProfileSheet';
 import type { SkiProfile } from './ProfileSheet';
 
-/* ------------------------------------------------------------------ */
-/* Mountain time                                                       */
-/* ------------------------------------------------------------------ */
-
-const DAY = 24 * 60;
-
-const PARIS_TIME = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'Europe/Paris',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
-
-export interface MountainClock {
-  /** Minutes since midnight, Europe/Paris. Same unit as RouteOptions. */
-  minutes: number;
-  zone: 'CET' | 'CEST';
-  simulated: boolean;
-}
-
-function readParis(): Pick<MountainClock, 'minutes' | 'zone'> {
-  const now = new Date();
-  const parts = PARIS_TIME.formatToParts(now);
-  const read = (type: 'hour' | 'minute') =>
-    Number(parts.find((part) => part.type === type)?.value ?? 0);
-  const minutes = (read('hour') % 24) * 60 + read('minute');
-  const utc = now.getUTCHours() * 60 + now.getUTCMinutes();
-  return { minutes, zone: (minutes - utc + DAY) % DAY === 120 ? 'CEST' : 'CET' };
-}
-
-/** Pass null for real time. The rescue card must always pass null. */
-export function useMountainClock(simulatedMinutes: number | null): MountainClock {
-  const [real, setReal] = useState(readParis);
-
-  useEffect(() => {
-    let timer: number | undefined;
-    const tick = () => {
-      window.clearTimeout(timer);
-      setReal(readParis());
-      timer = window.setTimeout(tick, 60_000 - (Date.now() % 60_000) + 50);
-    };
-    // Timers stall while the phone is in a pocket, so re-read on wake.
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') tick();
-    };
-    tick();
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener('visibilitychange', onVisible);
-    };
-  }, []);
-
-  return {
-    minutes: simulatedMinutes ?? real.minutes,
-    zone: real.zone,
-    simulated: simulatedMinutes !== null,
-  };
-}
-
-export function formatClock(minutes: number): string {
-  const wrapped = ((Math.round(minutes) % DAY) + DAY) % DAY;
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${pad(Math.floor(wrapped / 60))}:${pad(wrapped % 60)}`;
-}
+export { formatClock, useMountainClock };
+export type { MountainClock };
 
 /* ------------------------------------------------------------------ */
 /* Top status bar                                                      */

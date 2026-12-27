@@ -3,12 +3,17 @@
  * Nothing here ever leaves the device.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { parisToday } from '@/components/meetup/MeetupCardModal';
-import { CEILING_LABEL, DEFAULT_PROFILE, EQUIPMENT_LABEL } from '@/components/shell/ProfileSheet';
-import type { SkiProfile } from '@/components/shell/ProfileSheet';
 import { facilityOf } from '@/engine/closures';
 import { findNearestLocation, toClock } from '@/engine/router';
 import type { GpsMatchResult, ReturnPlan, SkiDisplay, SkiGraph } from '@/engine/types';
+import { isFresh, newerFix, parisClock, saveLastFix, toFix } from '@/state/lastFix';
+import type { GpsFix } from '@/state/lastFix';
+import { parisToday } from '@/state/meetupCard';
+import { CEILING_LABEL, DEFAULT_PROFILE, EQUIPMENT_LABEL } from '@/state/profile';
+import type { SkiProfile } from '@/state/profile';
+
+export { isFresh, newerFix, parisClock, toFix };
+export type { GpsFix };
 
 /* ------------------------------------------------------------------ */
 /* Storage                                                             */
@@ -117,15 +122,26 @@ export function toggleClosedGroup(
   };
 }
 
-const PARIS_CLOCK = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'Europe/Paris',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
-
-/** '14:32' on the mountain, whatever the phone's own time zone. */
-export const parisClock = (ms: number): string => PARIS_CLOCK.format(ms);
+/**
+ * "这里关了". Only ever closes: gloves tap twice, and a second tap must not reopen a run that is shut.
+ * Reopening is `toggleClosedGroup`, behind its own words. Earlier times stay. Returns `prev` when nothing is new.
+ */
+export function addClosedGroup(
+  prev: ClosedToday,
+  edgeIds: readonly string[],
+  today: string,
+  timeLabel: string,
+): ClosedToday {
+  const { ids, markedAt } = marksOf(prev, today);
+  const closed = new Set(ids.map(facilityOf));
+  const added = [...new Set(edgeIds)].filter((id) => !closed.has(facilityOf(id)));
+  if (added.length === 0) return prev;
+  return {
+    date: today,
+    ids: [...ids, ...added],
+    markedAt: { ...markedAt, ...Object.fromEntries(added.map((id) => [id, timeLabel])) },
+  };
+}
 
 /** `?now=15:15` opens the app at a demo time. Anything unclear means real time. */
 export function parseDemoTime(search: string): number | null {
@@ -147,6 +163,12 @@ export function useResortState() {
   const toggleClosedEdges = useCallback((edgeIds: string[], timeLabel = parisClock(Date.now())) => {
     const day = parisToday().date;
     setClosed((prev) => toggleClosedGroup(prev, edgeIds, day, timeLabel));
+  }, []);
+
+  /** Safe to call any number of times: it never reopens anything. */
+  const addClosedEdges = useCallback((edgeIds: readonly string[], timeLabel = parisClock(Date.now())) => {
+    const day = parisToday().date;
+    setClosed((prev) => addClosedGroup(prev, edgeIds, day, timeLabel));
   }, []);
 
   // Several ids can arrive in one tap, so each toggle builds on the one before.
@@ -176,6 +198,7 @@ export function useResortState() {
     closedAtByEdge: closedToday ? closed.markedAt : NEVER_MARKED,
     toggleClosedEdge,
     toggleClosedEdges,
+    addClosedEdges,
     simulatedMinutes,
     setSimulatedMinutes,
   };
@@ -185,41 +208,12 @@ export function useResortState() {
 /* Position                                                            */
 /* ------------------------------------------------------------------ */
 
-export interface GpsFix {
-  lat: number;
-  lon: number;
-  accuracyM: number;
-  /** When the phone was there, not when the answer arrived. */
-  acquiredAtMs: number;
-  /** The same moment as '14:32', Europe/Paris. */
-  acquiredClock: string;
-}
-
 export type GpsStatus = 'idle' | 'locating' | 'ready' | 'error';
-
-/** On skis an older fix is another place: too old to route from or to name a run by. */
-const FIX_MAX_AGE_MS = 5 * 60_000;
 
 const NO_FIX = '暂时没拿到定位。到开阔的地方再试，或在地图上点一个地方。';
 
 /** GeolocationPositionError.PERMISSION_DENIED */
 const DENIED = 1;
-
-/** null when the phone reports no usable coordinates. A clock ahead of ours counts as now. */
-export function toFix({ coords, timestamp }: Pick<GeolocationPosition, 'timestamp'> & {
-  coords: Pick<GeolocationCoordinates, 'latitude' | 'longitude' | 'accuracy'>;
-}, now: number): GpsFix | null {
-  const { latitude: lat, longitude: lon, accuracy: accuracyM } = coords;
-  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-  const acquiredAtMs = timestamp > 0 ? Math.min(timestamp, now) : now;
-  return { lat, lon, accuracyM, acquiredAtMs, acquiredClock: parisClock(acquiredAtMs) };
-}
-
-/** Answers can overtake each other. The latest place wins, not the latest answer. */
-export const newerFix = (prev: GpsFix | null, next: GpsFix): GpsFix =>
-  prev !== null && prev.acquiredAtMs > next.acquiredAtMs ? prev : next;
-
-export const isFresh = (fix: GpsFix, now: number): boolean => now - fix.acquiredAtMs < FIX_MAX_AGE_MS;
 
 /**
  * Asks once per tap, never in the background. `now` only has to move every minute or so.
@@ -270,6 +264,11 @@ export function useGps(graph: SkiGraph, display: SkiDisplay, now: number) {
       { enableHighAccuracy: true, timeout: 12_000, maximumAge: 15_000 },
     );
   }, []);
+
+  // sos.html is another page. Without this, the coordinates would be gone when someone leaves for it.
+  useEffect(() => {
+    if (lastFix) saveLastFix(lastFix);
+  }, [lastFix]);
 
   const dismissError = useCallback(() => {
     setFailure(null);

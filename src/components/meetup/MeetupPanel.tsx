@@ -30,6 +30,8 @@ import {
 } from '@/components/icons/AlpineIcons';
 import { CEILING_LABEL, EQUIPMENT_LABEL } from '@/components/shell/ProfileSheet';
 import type { SkiProfile, SkillCeiling } from '@/components/shell/ProfileSheet';
+import { followPhone, ownSquad, squadsFor } from '@/state/stepState';
+import type { Squad, SquadId, Starts } from '@/state/stepState';
 import { ClosedPills } from '@/components/route/RoutePanel';
 import {
   buildMeetupCard,
@@ -78,13 +80,7 @@ export interface MeetupPanelProps {
   onReturnHome: () => void;
 }
 
-type SquadId = 'A' | 'B';
-
-interface Squad {
-  maxGrade: SkillCeiling;
-  equipment: Equipment;
-  avoidDragLifts: boolean;
-}
+export { followPhone, ownSquad, squadsFor };
 
 interface Draft {
   /** The starting points handed in by the host when this draft was made. */
@@ -132,28 +128,6 @@ const foodHint = (plan: MeetupPlan) =>
 
 const squadLabel = ({ maxGrade, equipment, avoidDragLifts }: Squad) =>
   [CEILING_LABEL[maxGrade], EQUIPMENT_LABEL[equipment], ...(avoidDragLifts ? ['避拖牵'] : [])].join(' · ');
-
-/* ---------- Who holds the phone ---------- */
-
-/** A is the squad that skis everything. */
-export const ownSquad = (profile: SkiProfile): SquadId => (profile.maxGrade === 'black' ? 'A' : 'B');
-
-/** One squad is the person with the phone, exactly as in their profile. The other is a guess to correct. */
-export function squadsFor(profile: SkiProfile): { squadA: Squad; squadB: Squad } {
-  const { maxGrade, equipment, avoidDragLifts } = profile;
-  const own: Squad = { maxGrade, equipment, avoidDragLifts };
-  return ownSquad(profile) === 'A'
-    ? { squadA: own, squadB: { maxGrade: 'blue', equipment: 'snowboard', avoidDragLifts: true } }
-    : { squadA: { maxGrade: 'black', equipment: 'ski', avoidDragLifts: false }, squadB: own };
-}
-
-type Starts = Pick<Draft, 'startAId' | 'startBId' | 'apart'>;
-
-/** The phone has moved. Its own squad moves with it; a squad set down somewhere else stays there. */
-export function followPhone(prev: Starts, here: string, own: SquadId): Starts {
-  if (!prev.apart) return { startAId: here, startBId: here, apart: false };
-  return own === 'A' ? { ...prev, startAId: here } : { ...prev, startBId: here };
-}
 
 /* ------------------------------------------------------------------ */
 /* Panel                                                               */

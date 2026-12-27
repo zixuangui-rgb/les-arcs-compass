@@ -2,6 +2,7 @@
  * Cartographic symbols on a 24 x 24 grid, 1.75 stroke, butt caps, mitred joins.
  * Icons are decorative by default; pass `title` when one stands without text.
  */
+import { PISTE_LABEL } from '@/state/gradeLabel';
 import type { ReactNode, SVGProps } from 'react';
 import type { LiftType, PisteGrade } from '@/engine/types';
 
@@ -352,14 +353,8 @@ export function CheckIcon(props: AlpineIconProps) {
 
 /* ---------- Piste badge ---------- */
 
-export const PISTE_LABEL: Record<PisteGrade, string> = {
-  green: '绿道',
-  blue: '蓝道',
-  red: '红道',
-  black: '黑道',
-  natur: "未压雪 Natur'",
-  unknown: '难度未知',
-};
+
+export { PISTE_LABEL };
 
 /** Shape carries the grade on its own; colour only repeats it. */
 const PISTE_SHAPE: Record<PisteGrade, ReactNode> = {

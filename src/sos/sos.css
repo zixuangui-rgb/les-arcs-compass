@@ -1,0 +1,171 @@
+/* Ink on alabaster, 15.8:1. No boxes, no colour blocks, nothing that moves. Sizes in rem follow the system's
+   text size; margins and touch targets stay in px. */
+@font-face {
+  font-family: 'B612';
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/b612-400-latin.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'B612';
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/b612-700-latin.woff2') format('woff2');
+}
+
+html {
+  color-scheme: light;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  background: #f7f5f0;
+}
+
+body {
+  margin: 0;
+  background: #f7f5f0;
+  color: #121c26;
+  font: 400 1.0625rem/1.5rem 'B612', BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Noto Sans CJK SC',
+    'Microsoft YaHei', sans-serif;
+  font-variant-numeric: tabular-nums lining-nums;
+  overflow-wrap: break-word;
+}
+
+main,
+.card {
+  box-sizing: border-box;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: calc(8px + env(safe-area-inset-top, 0px)) calc(24px + env(safe-area-inset-right, 0px))
+    calc(24px + env(safe-area-inset-bottom, 0px)) calc(24px + env(safe-area-inset-left, 0px));
+}
+
+h1,
+h2,
+p,
+ul {
+  margin: 0;
+  padding: 0;
+  font-size: inherit;
+  font-weight: 400;
+}
+
+a,
+button {
+  color: inherit;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:focus-visible {
+  outline: 2px solid #121c26;
+  outline-offset: 2px;
+}
+
+/* One word that does something: text, with a thumb-sized target. */
+.action {
+  display: inline-flex;
+  align-items: center;
+  min-width: 56px;
+  min-height: 56px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.action[disabled] {
+  font-weight: 400;
+  cursor: default;
+}
+
+.number {
+  display: block;
+  margin-bottom: 12px;
+  font-size: 3.25rem;
+  font-weight: 700;
+  line-height: 3.375rem;
+  text-decoration: none;
+}
+.number span {
+  display: block;
+}
+
+.note {
+  color: #2a3b4d;
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 32px;
+}
+
+/* The one line that has to survive a screenshot and a hurried thumb. */
+.coordinates {
+  font-weight: 700;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+#sos-live:not(:empty) {
+  margin-top: 16px;
+}
+
+main h2 {
+  margin-top: 4px;
+}
+main ul {
+  list-style: none;
+}
+main li a {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: center;
+  justify-content: space-between;
+  gap: 0 16px;
+  min-height: 56px;
+  text-decoration: none;
+}
+main li [lang='fr'] {
+  font-weight: 700;
+}
+
+.card {
+  display: none;
+}
+.card:target {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  max-width: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: #f7f5f0;
+}
+.card > :not(.action) {
+  max-width: 640px;
+}
+/* Nothing behind an open card can be reached, by keyboard or by a screen reader. */
+body:has(.card:target) main {
+  display: none;
+}
+
+.fr {
+  margin-top: 8px;
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 2.5rem;
+}
+.zh {
+  margin-top: 20px;
+}
+[data-fix] {
+  margin-top: 24px;
+}

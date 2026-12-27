@@ -1,0 +1,109 @@
+{
+  "stills": {
+    "front-core": {
+      "bytes": 49654,
+      "stats": {
+        "drawCalls": 4,
+        "triangles": 163363,
+        "segments": 0,
+        "frames": 3,
+        "running": false
+      }
+    },
+    "back-bowl": {
+      "bytes": 39142,
+      "stats": {
+        "drawCalls": 4,
+        "triangles": 163363,
+        "segments": 0,
+        "frames": 4,
+        "running": false
+      }
+    },
+    "front-1800": {
+      "bytes": 52996,
+      "stats": {
+        "drawCalls": 4,
+        "triangles": 163363,
+        "segments": 0,
+        "frames": 5,
+        "running": false
+      }
+    },
+    "front-peisey": {
+      "bytes": 51494,
+      "stats": {
+        "drawCalls": 4,
+        "triangles": 163363,
+        "segments": 0,
+        "frames": 6,
+        "running": false
+      }
+    }
+  },
+  "proofs": {
+    "front-core": {
+      "drawCalls": 7,
+      "triangles": 292495,
+      "segments": 32254,
+      "frames": 3,
+      "running": false
+    },
+    "back-bowl": {
+      "drawCalls": 7,
+      "triangles": 292495,
+      "segments": 32254,
+      "frames": 4,
+      "running": false
+    },
+    "front-1800": {
+      "drawCalls": 7,
+      "triangles": 292495,
+      "segments": 32254,
+      "frames": 5,
+      "running": false
+    },
+    "front-peisey": {
+      "drawCalls": 7,
+      "triangles": 292495,
+      "segments": 32254,
+      "frames": 6,
+      "running": false
+    },
+    "activeRoute": {
+      "stats": {
+        "drawCalls": 7,
+        "triangles": 292403,
+        "segments": 32254,
+        "frames": 7,
+        "running": false
+      },
+      "status": "tight",
+      "steps": 6
+    },
+    "meetupDual": {
+      "stats": {
+        "drawCalls": 7,
+        "triangles": 292523,
+        "segments": 32254,
+        "frames": 8,
+        "running": false
+      },
+      "hub": "arc-2000-bowl"
+    },
+    "desktop": {
+      "drawCalls": 7,
+      "triangles": 292495,
+      "segments": 32254,
+      "frames": 3,
+      "running": false
+    }
+  },
+  "zeroFps": {
+    "before": 6,
+    "after": 6,
+    "delta": 0
+  },
+  "consoleErrors": [],
+  "stillsTotalBytes": 193286
+}

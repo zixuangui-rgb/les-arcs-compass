@@ -2,13 +2,57 @@ import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath, URL } from 'node:url';
+import type { Plugin } from 'vite';
+
+const fileOf = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+
+/**
+ * Writes the phone numbers into sos.html as plain links, so that they can be dialled without any script. The
+ * curated data is their only source; a number or a placeholder that does not work out stops the build.
+ */
+function injectRescueNumbers(): Plugin {
+  const source = fileOf('./src/data/les-arcs-display.json');
+  const read = (): Record<string, string> => {
+    const { info } = JSON.parse(readFileSync(source, 'utf8')) as { info: { pisteRescuePhone: string; emergencyPhone: string } };
+    const { pisteRescuePhone: rescue, emergencyPhone: emergency } = info;
+    // "+33 (0)4 79 07 85 66": country code, area, then pairs. The (0) is only dialled inside France.
+    const parts = /^(\+\d+) \(0\)(\d \d\d) (\d\d \d\d \d\d)$/.exec(rescue);
+    if (!parts || !/^\d{3}$/.test(emergency)) throw new Error(`Unexpected rescue numbers in ${source}`);
+    const [, country, area, rest] = parts as unknown as [string, string, string, string];
+    return {
+      PISTE_RESCUE_TEL: `${country}${area}${rest}`.replaceAll(' ', ''),
+      PISTE_RESCUE_DISPLAY_1: `${country} ${area}`,
+      PISTE_RESCUE_DISPLAY_2: rest,
+      PISTE_RESCUE_NATIONAL: `0${area} ${rest}`.replaceAll(' ', '&nbsp;'),
+      EMERGENCY_TEL: emergency,
+      EMERGENCY_DISPLAY: emergency,
+    };
+  };
+  return {
+    name: 'inject-rescue-numbers',
+    transformIndexHtml: {
+      order: 'pre',
+      handler(html, { filename }) {
+        if (!filename.endsWith('sos.html')) return html;
+        const numbers = read();
+        return html.replace(/%%(\w+?)%%/g, (_, key: string) => {
+          const value = numbers[key];
+          if (value === undefined) throw new Error(`sos.html: unknown placeholder ${key}`);
+          return value;
+        });
+      },
+    },
+  };
+}
 
 export default defineConfig(({ command, isPreview }) => {
   const base = command === 'build' || isPreview ? '/les-arcs-compass/' : '/';
   return {
     base,
     plugins: [
+      injectRescueNumbers(),
       react(),
       tailwindcss(),
       VitePWA({
@@ -21,8 +65,8 @@ export default defineConfig(({ command, isPreview }) => {
           short_name: 'ArcCompass',
           description: '看懂山，分头滑，一起回 — Les Arcs × UCPA 1600 离线雪场地图与路线参考',
           lang: 'zh-CN',
-          theme_color: '#F6F2E9',
-          background_color: '#F6F2E9',
+          theme_color: '#6E95C2',
+          background_color: '#F7F5F0',
           display: 'standalone',
           orientation: 'portrait',
           scope: base,
@@ -36,18 +80,25 @@ export default defineConfig(({ command, isPreview }) => {
         workbox: {
           skipWaiting: true,
           clientsClaim: true,
-          globPatterns: ['**/*.{js,css,html,svg,png,json,woff2}'],
+          globPatterns: ['**/*.{js,css,html,svg,png,webp,json,woff2}'],
+          // Offline, any page the cache does not know becomes index.html. The rescue page must stay itself.
+          navigateFallbackDenylist: [/sos\.html$/],
+          // That list is matched against path and query. Chat apps add a query of their own, and sos.html?from=x would be
+          // the app again. No page here depends on its query for its content, so the cache answers whatever follows the ?.
+          ignoreURLParametersMatching: [/^/],
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024
         }
       })
     ],
     build: {
       // The routing graph is one 684 kB data chunk (57 kB gzipped). It loads on its own and is precached.
-      chunkSizeWarningLimit: 700
+      chunkSizeWarningLimit: 700,
+      // sos.html is a page of its own: it has to open when the app does not.
+      rollupOptions: { input: { main: fileOf('./index.html'), sos: fileOf('./sos.html') } }
     },
     resolve: {
       alias: {
-        '@': fileURLToPath(new URL('./src', import.meta.url))
+        '@': fileOf('./src')
       }
     },
     test: {

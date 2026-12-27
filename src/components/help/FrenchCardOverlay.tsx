@@ -5,160 +5,19 @@
  */
 import { useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { AMBIGUITY_M } from '@/engine/router';
-import type { GpsCandidate, GpsMatchResult, PisteGrade } from '@/engine/types';
+import type { GpsMatchResult } from '@/engine/types';
 import type { GpsFix, GpsStatus } from '@/hooks/useResortState';
-import { CloseIcon, LocateIcon, PISTE_LABEL } from '@/components/icons/AlpineIcons';
+import { CloseIcon, LocateIcon } from '@/components/icons/AlpineIcons';
+import { accuracyLabel, describeNearby, fixAge, formatCoordinates, gpsFailure } from '@/state/sosFormat';
+import type { FrenchCard } from '@/state/sosFormat';
+import { useScreenAwake } from '@/state/screenAwake';
 
-/* ------------------------------------------------------------------ */
-/* Phone numbers                                                       */
-/* ------------------------------------------------------------------ */
-
-/** Dialled as printed, minus the (0) that is only for calls inside France. */
-export const telHref = (phone: string): string => `tel:${phone.replace('(0)', '').replace(/[^\d+]/g, '')}`;
-
-/** "+33 (0)4 79 ..." -> "04 79 ...", the way a French phone dials it. Never breaks across lines. */
-export const nationalPhone = (phone: string): string => phone.replace(/^\+33\s*\(0\)\s*/, '0').replace(/\s/g, '\u00a0');
-
-/* ------------------------------------------------------------------ */
-/* Location wording                                                    */
-/* ------------------------------------------------------------------ */
-
-type GpsPoint = Pick<GpsFix, 'lat' | 'lon' | 'accuracyM'>;
-
-export function formatCoordinates({ lat, lon }: GpsPoint): string {
-  const ns = lat >= 0 ? 'N' : 'S';
-  const ew = lon >= 0 ? 'E' : 'W';
-  return `${Math.abs(lat).toFixed(5)}° ${ns}, ${Math.abs(lon).toFixed(5)}° ${ew}`;
-}
-
-const hasAccuracy = ({ accuracyM }: GpsPoint) => Number.isFinite(accuracyM) && accuracyM >= 0;
-
-/** Someone hurt does not move, so old coordinates still help. Their age is always next to them. */
-export function fixAge({ acquiredAtMs, acquiredClock }: GpsFix, now: number): { zh: string; fr: string } {
-  const minutes = Math.max(0, Math.floor((now - acquiredAtMs) / 60_000));
-  const [hours, rest] = [Math.floor(minutes / 60), minutes % 60];
-  const zh = minutes < 1 ? '刚刚' : hours === 0 ? `${minutes} 分钟前` : `${hours} 小时${rest > 0 ? ` ${rest} 分钟` : ''}前`;
-  const ago = hours === 0 ? `${minutes}\u00a0min` : `${hours}\u00a0h\u00a0${String(rest).padStart(2, '0')}`;
-  return {
-    zh: `${acquiredClock} 取得 · ${zh}`,
-    fr: `relevé à ${acquiredClock}${minutes < 1 ? '' : `, il y a ${ago}`}`,
-  };
-}
-
-function placeZh({ kind, name, grade, onCable }: GpsCandidate): string {
-  if (kind === 'hub') return name ?? '无名地点';
-  if (kind === 'lift') {
-    if (onCable) return `${name ?? '无名'} 缆车上`;
-    // Stations already read "Varet 上站".
-    return name?.endsWith('站') ? name : `${name ?? '无名'} 缆车`;
-  }
-  const level = grade ? PISTE_LABEL[grade] : '雪道';
-  return name ? `${name}（${level}）` : `一条无名${level}`;
-}
-
-/** The colour on the sign (AFNOR). Pisteurs find a run by name, colour and marker number. */
-const GRADE_FR: Record<PisteGrade, string> = {
-  green: ' (verte)',
-  blue: ' (bleue)',
-  red: ' (rouge)',
-  black: ' (noire)',
-  natur: " (Natur', non damée)",
-  unknown: '',
-};
-
-/** Station names carry Chinese suffixes; a pisteur needs them in French. */
-function placeFr({ kind, name, grade, onCable }: GpsCandidate): string {
-  const french = (name ?? '')
-    .replace(/\s*上站/g, " (gare d'arrivée)")
-    .replace(/\s*下站/g, ' (gare de départ)')
-    .replace(/[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]+/g, '')
-    .replace(/\s*\/\s*$/, '')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
-  if (kind === 'piste') return `${french ? `piste ${french}` : 'une piste sans nom'}${GRADE_FR[grade ?? 'unknown']}`;
-  if (kind === 'lift') {
-    const lift = french ? `remontée ${french}` : 'une remontée';
-    return onCable ? `sur la ligne : ${lift}` : lift;
-  }
-  return french || 'un lieu sans nom';
-}
-
-export interface NearbyNote {
-  /** False = say "maybe", and send people to the sign in front of them. */
-  certain: boolean;
-  zh: string;
-  fr: string;
-}
-
-export function describeNearby(
-  match: GpsMatchResult | null | undefined,
-  position: GpsPoint | null | undefined,
-): NearbyNote | null {
-  if (!match || !position || match.candidates.length === 0) return null;
-  const certain =
-    match.status === 'matched' &&
-    match.candidates.length === 1 &&
-    hasAccuracy(position) &&
-    position.accuracyM <= AMBIGUITY_M;
-  const zh = [...new Set(match.candidates.map(placeZh))].join(' 或 ');
-  const fr = [...new Set(match.candidates.map(placeFr))].join(' ou ');
-  return certain
-    ? { certain, zh: `在 ${zh} 附近`, fr: `Près de : ${fr}` }
-    : { certain, zh: `可能在 ${zh}，不能确定`, fr: `Peut-être : ${fr} (à vérifier sur place)` };
-}
-
-export const accuracyLabel = (position: GpsPoint, unknown: string): string =>
-  hasAccuracy(position) ? `± ${Math.max(1, Math.round(position.accuracyM))} m` : unknown;
-
-/** Only the fact. What the app says after it is about picking places on the map, no use to someone hurt. */
-export const gpsFailure = (message: string): string => `${message.split('。')[0]}。`;
+export { accuracyLabel, describeNearby, fixAge, formatCoordinates, gpsFailure, nationalPhone, telHref } from '@/state/sosFormat';
+export type { FrenchCard, NearbyNote } from '@/state/sosFormat';
 
 /* ------------------------------------------------------------------ */
 /* Overlay                                                             */
 /* ------------------------------------------------------------------ */
-
-/** Phones dim after 30 seconds, just when a stranger is reading out a number. Not every browser can stop that. */
-function useScreenAwake(): void {
-  useEffect(() => {
-    let open = true;
-    let lock: WakeLockSentinel | null = null;
-    const letGo = (held: WakeLockSentinel | null) => {
-      held?.release().catch(() => {});
-    };
-    // The browser drops the lock whenever the page is hidden, so ask again on return.
-    const hold = async () => {
-      if (document.visibilityState !== 'visible') return;
-      try {
-        const held = (await navigator.wakeLock?.request('screen')) ?? null;
-        if (!open) {
-          letGo(held);
-          return;
-        }
-        letGo(lock);
-        lock = held;
-      } catch {
-        // Low battery or not allowed. The card works without it.
-      }
-    };
-    void hold();
-    document.addEventListener('visibilitychange', hold);
-    return () => {
-      open = false;
-      document.removeEventListener('visibilitychange', hold);
-      letGo(lock);
-    };
-  }, []);
-}
-
-export interface FrenchCard {
-  /** Chinese name of the card, for the person holding the phone. */
-  title: string;
-  fr: string;
-  zh: string;
-  /** Print the coordinates under the sentence. */
-  withLocation: boolean;
-}
 
 export interface FrenchCardOverlayProps {
   card: FrenchCard;

@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef } from 'react';
 import type { ReactNode } from 'react';
-import type { Equipment, MaxGrade } from '@/engine/types';
+import type { Equipment } from '@/engine/types';
+import { CEILING_LABEL, EQUIPMENT_LABEL } from '@/state/profile';
+import type { SkiProfile, SkillCeiling } from '@/state/profile';
 import {
   CheckIcon,
   CloseIcon,
@@ -9,35 +11,8 @@ import {
   SnowboardIcon,
 } from '@/components/icons/AlpineIcons';
 
-/** Green is not offered: green pistes alone never leave the 1600 side. */
-export type SkillCeiling = Exclude<MaxGrade, 'green'>;
-
-/** Field names match RouteOptions, so a profile spreads straight into the router. */
-export interface SkiProfile {
-  maxGrade: SkillCeiling;
-  /** Only ever true together with maxGrade 'black', like the router. */
-  includeNatur: boolean;
-  equipment: Equipment;
-  avoidDragLifts: boolean;
-}
-
-export const DEFAULT_PROFILE: SkiProfile = {
-  maxGrade: 'blue',
-  includeNatur: false,
-  equipment: 'ski',
-  avoidDragLifts: true,
-};
-
-export const CEILING_LABEL: Record<SkillCeiling, string> = {
-  blue: '蓝道以内',
-  red: '红道以内',
-  black: '黑道全山',
-};
-
-export const EQUIPMENT_LABEL: Record<Equipment, string> = {
-  ski: '双板',
-  snowboard: '单板',
-};
+export { CEILING_LABEL, DEFAULT_PROFILE, EQUIPMENT_LABEL } from '@/state/profile';
+export type { SkiProfile, SkillCeiling } from '@/state/profile';
 
 const CEILINGS: { value: SkillCeiling; detail: string }[] = [
   { value: 'blue', detail: '只走绿道和蓝道。第一次来，从这里开始。' },

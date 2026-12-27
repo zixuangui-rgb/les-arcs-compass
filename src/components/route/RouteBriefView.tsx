@@ -4,7 +4,7 @@
  */
 import { useEffect, useMemo, useRef } from 'react';
 import type { ReactNode } from 'react';
-import { closureIdsForEdge, facilityOf as facility } from '@/engine/closures';
+import { facilityOf as facility } from '@/engine/closures';
 import { planningClose, toClock } from '@/engine/router';
 import type { JunctionAlert, PisteGrade, RouteResult, RouteStep, SkiEdge, SkiGraph } from '@/engine/types';
 import {
@@ -20,6 +20,7 @@ import {
 } from '@/components/icons/AlpineIcons';
 import type { SheetSize } from '@/components/shell/MobileShell';
 import type { SkiProfile } from '@/components/shell/ProfileSheet';
+import { closureIdsFor } from '@/state/stepState';
 import { LIFT_WORD, formatEle } from './LocationPicker';
 import type { PlacePick } from './LocationPicker';
 
@@ -27,17 +28,7 @@ import type { PlacePick } from './LocationPicker';
 /* Closures                                                            */
 /* ------------------------------------------------------------------ */
 
-/**
- * Everything the sign at this step covers: the whole lift, or the whole run with that name. A step can also
- * hold short connecting pieces of other runs, which that sign does not close.
- */
-export function closureIdsFor(graph: SkiGraph, step: RouteStep): string[] {
-  if (step.kind !== 'lift' && step.kind !== 'piste') return [];
-  const onStep = new Set(step.edgeIds);
-  const pieces = graph.edges.filter((e) => e.kind === step.kind && onStep.has(e.id));
-  const signed = pieces.filter((e) => step.name !== null && e.name === step.name && (step.kind === 'lift' || e.grade === step.grade));
-  return [...new Set((signed.length > 0 ? signed : pieces).flatMap((e) => closureIdsForEdge(graph, e.id)))];
-}
+export { closureIdsFor };
 
 /** What one tap has just closed. Exactly the ids it added, so that undoing never opens anything else. */
 export interface ClosureReceipt {

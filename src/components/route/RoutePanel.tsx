@@ -33,6 +33,8 @@ import {
 import { telHref } from '@/components/help/FrenchCardOverlay';
 import type { SheetSize } from '@/components/shell/MobileShell';
 import type { SkiProfile } from '@/components/shell/ProfileSheet';
+import { departureAt, departureFor, EVENING_FROM, heldDeparture, hintForDestination, hintForPlace } from '@/state/stepState';
+import type { RouteMode } from '@/state/stepState';
 import { LocationPicker } from './LocationPicker';
 import type { GpsProps, PlacePick } from './LocationPicker';
 import { ClosureReceiptBar, Hazard, Notice, RouteBriefView, StepTitle, formatDistance, formatRange } from './RouteBriefView';
@@ -41,8 +43,6 @@ import type { ClosureReceipt } from './RouteBriefView';
 /* ------------------------------------------------------------------ */
 /* Contract with the host                                              */
 /* ------------------------------------------------------------------ */
-
-export type RouteMode = 'plan' | 'return';
 
 export interface RouteRequest {
   /** Start of a plan, and "where I am" for the way home. */
@@ -163,53 +163,8 @@ const PRESETS: Preset[] = [
   },
 ];
 
-/* ------------------------------------------------------------------ */
-/* Time                                                                */
-/* ------------------------------------------------------------------ */
-
-const MORNING = 9 * 60 + 30;
-const EVENING_FROM = 18 * 60;
-const MORNING_UNTIL = 8 * 60 + 30;
-/** A frozen departure older than this was forgotten, not ridden. */
-const HOLD_MAX_MIN = 180;
-
-/** At dinner people plan tomorrow. Between dusk and dinner they may still be out, so no guessing then. */
-export function departureFor(now: number): { minutes: number; note: string | null } {
-  if (now >= EVENING_FROM) return { minutes: MORNING, note: `今天的缆车已经停了，按明早 ${toClock(MORNING)} 出发算。` };
-  if (now < MORNING_UNTIL) return { minutes: MORNING, note: `缆车还没开，按上午 ${toClock(MORNING)} 出发算。` };
-  return { minutes: now, note: null };
-}
-
-/** On the way home it is always now. A plan waits for the lifts to run. */
-export const departureAt = (mode: RouteMode, now: number): number => (mode === 'return' ? now : departureFor(now).minutes);
-
-/** The frozen departure, or null when nobody is stepping through a route or it is too old to be true. */
-export function heldDeparture(stepping: boolean, startedAt: number | null, now: number): number | null {
-  return stepping && startedAt !== null && now >= startedAt && now - startedAt <= HOLD_MAX_MIN ? startedAt : null;
-}
-
-/* ------------------------------------------------------------------ */
-/* Dock line                                                           */
-/* ------------------------------------------------------------------ */
-
-/** One line of a 320px phone. The time must survive, so the name gives way. */
-const clip = (label: string, max: number) => (label.length > max ? `${label.slice(0, max - 1).trimEnd()}…` : label);
-
-/** `plan` starts at the destination, at the slow arrival time. null = nothing useful to say. */
-export function hintForDestination(plan: ReturnPlan, label: string): string | null {
-  const name = clip(label, 12);
-  if (plan.latestDepartureMinutes !== null) return `到 ${name} 后，最晚 ${toClock(plan.latestDepartureMinutes)} 往回走`;
-  return plan.primary === null && plan.status !== 'home' ? `现在去 ${name}，来不及回来` : null;
-}
-
-/** Says from where. A time without a place is worthless once people have moved on. null = keep the general line. */
-export function hintForPlace(plan: ReturnPlan, label: string): string | null {
-  if (plan.latestDepartureMinutes === null) return null;
-  const latest = toClock(plan.latestDepartureMinutes);
-  const name = clip(label, 16);
-  if (plan.status === 'tight') return `现在就走，${latest} 前 · 从 ${name}`;
-  return plan.status === 'navette' ? `从 ${name} · ${latest} 前去坐班车` : `从 ${name} · ${latest} 前走`;
-}
+export type { RouteMode };
+export { departureAt, departureFor, heldDeparture, hintForDestination, hintForPlace };
 
 /* ------------------------------------------------------------------ */
 /* Panel                                                               */

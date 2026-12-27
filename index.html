@@ -3,16 +3,42 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#F6F2E9" />
+    <meta name="theme-color" content="#6E95C2" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="description" content="ArcCompass · 看懂山，分头滑，一起回 — Les Arcs × UCPA 1600 离线可用的移动端雪场地图、难度上限路由与混合水平小队汇合工具。" />
     <link rel="icon" type="image/svg+xml" href="%BASE_URL%favicon.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="%BASE_URL%apple-touch-icon.png" />
+    <link rel="preload" href="fonts/b612-400-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="fonts/b612-700-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <style>
+      /* The way to help while the app is loading, has crashed, or never arrived. Same place as the app's own SOS. */
+      #static-sos-link {
+        position: fixed;
+        right: calc(24px + env(safe-area-inset-right, 0px));
+        bottom: max(env(safe-area-inset-bottom, 0px), 20px);
+        z-index: 10;
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        width: 64px;
+        height: 56px;
+        color: #121c26;
+        font: 700 1.0625rem/1.5rem B612, BlinkMacSystemFont, sans-serif;
+        text-decoration: underline 2px;
+        text-underline-offset: 6px;
+      }
+      /* Steps aside only while a live bottom bar is really there, and comes back if React takes it down in a crash.
+         v2 marks its own SOS with data-sos-live; the labelled nav is the v1 tab bar. */
+      #root:has([data-sos-live], nav[aria-label='主要功能']) ~ #static-sos-link {
+        display: none;
+      }
+    </style>
     <title>ArcCompass · Les Arcs — 看懂山，分头滑，一起回</title>
   </head>
   <body>
     <div id="root"></div>
+    <a id="static-sos-link" href="sos.html">SOS</a>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

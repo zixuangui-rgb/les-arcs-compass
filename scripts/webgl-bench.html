@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ArcCompass V2 WebGL Capture Bench</title>
+    <style>
+      html, body, #stage { margin: 0; padding: 0; width: 100vw; height: 100vh; overflow: hidden; background: #dce7f2; }
+    </style>
+  </head>
+  <body>
+    <div id="stage"></div>
+    <script type="module">
+      import graphData from '../src/data/les-arcs-graph.json';
+      import displayData from '../src/data/les-arcs-display.json';
+      import { classifyPistes, classifyLifts } from '../src/engine/classify';
+      import { computeMeetupPlans, computeReturnToUCPA } from '../src/engine/router';
+      import { AlpineWorld, ROUTE_VEIL_FULL } from '../src/world/AlpineWorld';
+
+      const stage = document.getElementById('stage');
+      const params = new URLSearchParams(window.location.search);
+      const dpr = Number(params.get('dpr') || '2');
+
+      const world = await AlpineWorld.create({
+        container: stage,
+        graph: graphData,
+        display: displayData,
+        baseUrl: '/',
+        reducedMotion: true,
+        pixelRatio: dpr,
+      });
+
+      const blueOpts = { maxGrade: 'blue', avoidDragLifts: true };
+      const pistes = classifyPistes(graphData, 'ucpa-1600', blueOpts);
+      const lifts = classifyLifts(graphData, 'ucpa-1600', blueOpts);
+
+      const waitFrames = (n = 3) =>
+        new Promise((resolve) => {
+          let i = 0;
+          const step = () => (++i >= n ? resolve() : requestAnimationFrame(step));
+          requestAnimationFrame(step);
+        });
+
+      window.__bench = {
+        async showIdle(viewpoint) {
+          world.setBareMode(false);
+          world.setVeil(null);
+          world.goTo(viewpoint, true);
+          world.setScene({ pistes, lifts, plan: { kind: 'idle' } });
+          await waitFrames(4);
+          return world.getStats();
+        },
+        async showBare(viewpoint) {
+          world.setBareMode(true);
+          world.setVeil(null);
+          world.goTo(viewpoint, true);
+          await waitFrames(4);
+          return world.getStats();
+        },
+        async showReturnRoute() {
+          world.setBareMode(false);
+          const plan = computeReturnToUCPA(graphData, 'arc-1800-mille8', blueOpts, 15 * 60 + 10);
+          world.goTo('front-core', true);
+          world.setVeil(ROUTE_VEIL_FULL);
+          world.setScene({
+            pistes,
+            lifts,
+            plan: { kind: 'return', plan: { status: plan.status, primary: plan.primary } },
+            activeStepEdgeIds: plan.primary?.steps[0]?.edgeIds ?? [],
+          });
+          await waitFrames(4);
+          return { stats: world.getStats(), status: plan.status, steps: plan.primary?.steps.length ?? 0 };
+        },
+        async showMeetup() {
+          world.setBareMode(false);
+          const plans = computeMeetupPlans(
+            graphData,
+            'ucpa-1600',
+            { maxGrade: 'black', avoidDragLifts: true },
+            blueOpts,
+            10 * 60,
+          );
+          const target = plans.find((p) => p.hub.id === 'arc-1950' || p.hub.id === 'arc-2000-bowl') ?? plans[0];
+          world.goTo('front-core', true);
+          world.setVeil(null);
+          world.setScene({
+            pistes,
+            lifts,
+            plan: { kind: 'meetup', a: target.routeA, b: target.routeB },
+          });
+          await waitFrames(4);
+          return { stats: world.getStats(), hub: target.hub.id };
+        },
+        async checkZeroFps(ms = 1200) {
+          await waitFrames(4);
+          const before = world.getFrameCount();
+          await new Promise((r) => setTimeout(r, ms));
+          const after = world.getFrameCount();
+          return { before, after, delta: after - before };
+        },
+        async captureWebpDataUrl(quality = 0.84) {
+          // Force a synchronous draw right before reading WebGL buffer
+          world.goTo(world.viewpoint, true);
+          await waitFrames(2);
+          // Re-render into an offscreen 2D canvas from the WebGL canvas right after rAF
+          return new Promise((resolve) => {
+            requestAnimationFrame(() => {
+              const src = world.canvas;
+              const c = document.createElement('canvas');
+              c.width = src.width;
+              c.height = src.height;
+              const ctx = c.getContext('2d');
+              ctx.drawImage(src, 0, 0);
+              resolve(c.toDataURL('image/webp', quality));
+            });
+          });
+        },
+        landmarks() {
+          return world.landmarks();
+        },
+      };
+      window.__benchReady = true;
+    </script>
+  </body>
+</html>

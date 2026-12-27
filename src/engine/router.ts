@@ -189,6 +189,15 @@ function refusal(e: SkiEdge, r: Rules): Refusal | null {
   }
 }
 
+/**
+ * The gate above, read-only, with the bus and lift downloads switched on. For colouring the map: a second
+ * copy of these rules would sooner or later light up a run the router refuses.
+ */
+export function refusalUnder(options: RouteOptions): (e: SkiEdge) => Refusal | null {
+  const rules = rulesOf(withAids(options), true);
+  return (e) => refusal(e, rules);
+}
+
 /* ---------------------------- time model ---------------------------------- */
 
 export function toMinutes(hhmm: string): number {
@@ -847,6 +856,13 @@ function inVillage(ix: Index, start: string, o: RouteOptions): boolean {
   if ([...ix.hubs.values()].some((h) => h.roadAccess && near.has(h.nodeId))) return true;
   // The funicular starts in Bourg-Saint-Maurice, next to the railway station.
   return [...near].some((n) => (ix.out.get(n) ?? []).some((e) => e.liftType === 'funicular' && !e.isDownload));
+}
+
+/** The same question from outside, for wording: `too_late` reads differently in a village and on the mountain. */
+export function startsInVillage(graph: SkiGraph, fromId: string, options: RouteOptions): boolean {
+  const ix = indexOf(graph);
+  const start = resolve(ix, fromId);
+  return start !== null && inVillage(ix, start, options);
 }
 
 const RESCUE = '雪道救援 +33 (0)4 79 07 85 66，紧急情况拨 112';
