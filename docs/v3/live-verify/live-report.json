@@ -1,0 +1,195 @@
+{
+  "url": "https://zixuangui-rgb.github.io/les-arcs-compass/",
+  "checks": [
+    {
+      "name": "http-index.html",
+      "ok": true,
+      "detail": "status=200, bytes=4082"
+    },
+    {
+      "name": "http-sos.html",
+      "ok": true,
+      "detail": "status=200, bytes=4164"
+    },
+    {
+      "name": "http-sw.js",
+      "ok": true,
+      "detail": "status=200, bytes=5023"
+    },
+    {
+      "name": "service-worker-precaches-the-map",
+      "ok": true,
+      "detail": "missing=[]"
+    },
+    {
+      "name": "http-manifest.webmanifest",
+      "ok": true,
+      "detail": "status=200, bytes=577"
+    },
+    {
+      "name": "http-map-v3",
+      "ok": true,
+      "detail": "9/9 answer with the file of this checkout"
+    },
+    {
+      "name": "http-glyphs",
+      "ok": true,
+      "detail": "4/4 answer with the file of this checkout"
+    },
+    {
+      "name": "http-dem-v3",
+      "ok": true,
+      "detail": "22/22 answer with the file of this checkout"
+    },
+    {
+      "name": "http-fonts",
+      "ok": true,
+      "detail": "3/3 answer with the file of this checkout"
+    },
+    {
+      "name": "webgl2-canvas-mobile-390",
+      "ok": true,
+      "detail": "webgl2=True, pitch=55"
+    },
+    {
+      "name": "sidebar-closed-mobile-390",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "home-view-frames-ucpa-to-summit-mobile-390",
+      "ok": true,
+      "detail": "outside=[]"
+    },
+    {
+      "name": "sos-clear-of-attribution-mobile-390",
+      "ok": true,
+      "detail": "sos={'x': 14, 'y': 786, 'width': 58.3125, 'height': 44}, attribution={'x': 356, 'y': 810, 'width': 24, 'height': 24}"
+    },
+    {
+      "name": "drag-pan-no-snapback-mobile-390",
+      "ok": true,
+      "detail": "after settling=0.00000 deg"
+    },
+    {
+      "name": "zero-external-requests-mobile-390",
+      "ok": true,
+      "detail": "external=[]"
+    },
+    {
+      "name": "service-worker-controlling-mobile-390",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "offline-cold-reload-mobile-390",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "offline-sos-dials-both-numbers-mobile-390",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "zero-console-errors-mobile-390",
+      "ok": true,
+      "detail": "errors=[]"
+    },
+    {
+      "name": "zero-failed-requests-mobile-390",
+      "ok": true,
+      "detail": "failed=[]"
+    },
+    {
+      "name": "webgl2-canvas-mobile-se-375",
+      "ok": true,
+      "detail": "webgl2=True, pitch=55"
+    },
+    {
+      "name": "sidebar-closed-mobile-se-375",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "home-view-frames-ucpa-to-summit-mobile-se-375",
+      "ok": true,
+      "detail": "outside=[]"
+    },
+    {
+      "name": "sos-clear-of-attribution-mobile-se-375",
+      "ok": true,
+      "detail": "sos={'x': 14, 'y': 609, 'width': 58.3125, 'height': 44}, attribution={'x': 341, 'y': 633, 'width': 24, 'height': 24}"
+    },
+    {
+      "name": "drag-pan-no-snapback-mobile-se-375",
+      "ok": true,
+      "detail": "after settling=0.00000 deg"
+    },
+    {
+      "name": "zero-external-requests-mobile-se-375",
+      "ok": true,
+      "detail": "external=[]"
+    },
+    {
+      "name": "zero-console-errors-mobile-se-375",
+      "ok": true,
+      "detail": "errors=[]"
+    },
+    {
+      "name": "zero-failed-requests-mobile-se-375",
+      "ok": true,
+      "detail": "failed=[]"
+    },
+    {
+      "name": "webgl2-canvas-desktop-1440",
+      "ok": true,
+      "detail": "webgl2=True, pitch=55"
+    },
+    {
+      "name": "sidebar-closed-desktop-1440",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "home-view-frames-ucpa-to-summit-desktop-1440",
+      "ok": true,
+      "detail": "outside=[]"
+    },
+    {
+      "name": "sos-clear-of-attribution-desktop-1440",
+      "ok": true,
+      "detail": "sos={'x': 14, 'y': 842, 'width': 58.3125, 'height': 44}, attribution={'x': 1100.5, 'y': 866, 'width': 329.5, 'height': 24}"
+    },
+    {
+      "name": "drag-pan-no-snapback-desktop-1440",
+      "ok": true,
+      "detail": "after settling=0.00000 deg"
+    },
+    {
+      "name": "zero-external-requests-desktop-1440",
+      "ok": true,
+      "detail": "external=[]"
+    },
+    {
+      "name": "zero-console-errors-desktop-1440",
+      "ok": true,
+      "detail": "errors=[]"
+    },
+    {
+      "name": "zero-failed-requests-desktop-1440",
+      "ok": true,
+      "detail": "failed=[]"
+    },
+    {
+      "name": "sos-dials-both-numbers-nojs",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "sos-shows-the-french-card-nojs",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}
