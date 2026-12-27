@@ -4,8 +4,8 @@ import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { fileURLToPath, URL } from 'node:url';
 
-export default defineConfig(({ command }) => {
-  const base = command === 'build' ? '/les-arcs-compass/' : '/';
+export default defineConfig(({ command, isPreview }) => {
+  const base = command === 'build' || isPreview ? '/les-arcs-compass/' : '/';
   return {
     base,
     plugins: [
@@ -45,6 +45,10 @@ export default defineConfig(({ command }) => {
         }
       })
     ],
+    build: {
+      // The routing graph is one 684 kB data chunk (57 kB gzipped). It loads on its own and is precached.
+      chunkSizeWarningLimit: 700
+    },
     resolve: {
       alias: {
         '@': fileURLToPath(new URL('./src', import.meta.url))

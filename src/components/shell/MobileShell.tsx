@@ -300,6 +300,8 @@ export interface ReturnHomeDockProps {
   returnDeadline?: string;
   /** The advice was worked out for a demo time, so say so. */
   simulated?: boolean;
+  /** The sheet title already says 回 UCPA 1600: the pill keeps to the deadline. */
+  titled?: boolean;
 }
 
 export function ReturnHomeDock({
@@ -308,11 +310,12 @@ export function ReturnHomeDock({
   compact = false,
   returnDeadline,
   simulated = false,
+  titled = false,
 }: ReturnHomeDockProps) {
   const spokenHint = simulated ? `演示 · ${hint}` : hint;
 
   if (compact) {
-    const label = [simulated ? '演示' : '回 UCPA', returnDeadline ?? (simulated ? '回 UCPA' : null)]
+    const label = [simulated ? '演示' : titled && returnDeadline ? null : '回 UCPA', returnDeadline ?? (simulated ? '回 UCPA' : null)]
       .filter(Boolean)
       .join(' · ');
     return (
@@ -441,6 +444,8 @@ export interface MobileShellProps {
   /** Short form for the sheet header, e.g. 15:10 or 坐班车. Pass it whenever there is one. */
   returnDeadline?: string;
   onReturnHome: () => void;
+  /** The sheet shows the way home right now. */
+  returnOpen?: boolean;
   /** Replaces the default desktop side panel. */
   desk?: ReactNode;
 }
@@ -461,6 +466,7 @@ export function MobileShell({
   returnHint,
   returnDeadline,
   onReturnHome,
+  returnOpen = false,
   desk,
 }: MobileShellProps) {
   const sheetId = useId();
@@ -580,6 +586,7 @@ export function MobileShell({
                   </h2>
                   <ReturnHomeDock
                     compact
+                    titled={returnOpen}
                     hint={returnHint}
                     returnDeadline={returnDeadline}
                     simulated={adviceSimulated}
