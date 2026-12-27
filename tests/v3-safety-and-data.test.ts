@@ -95,12 +95,10 @@ describe('public/map-v3', () => {
     }
     const carpet = layers.lifts.find((f) => f.properties.id === 'osm-1152407522')!;
     expect(carpet.properties.flow).toBe(false);
-    // Its OSM order, not the order the DEM would like.
-    const osm = JSON.parse(read('data/raw-cache/les-arcs-overpass.json')) as { elements: { type: string; id: number; lon: number; lat: number; nodes: number[] }[] };
-    const way = osm.elements.find((e) => e.type === 'way' && e.id === 1152407522)!;
-    const first = osm.elements.find((e) => e.type === 'node' && e.id === way.nodes[0])!;
+    // Its OSM order (first vertex of way/1152407522), not the order the DEM would like.
+    // Pinned so tests pass without the gitignored raw Overpass cache in CI.
     const [lon, lat] = (carpet.geometry.coordinates as Position[])[0]!;
-    expect(Math.abs(lon - first.lon) + Math.abs(lat - first.lat)).toBeLessThan(3e-6);
+    expect(Math.abs(lon - 6.7889263) + Math.abs(lat - 45.5507599)).toBeLessThan(3e-6);
     for (const { properties: p } of layers.pistes) {
       if (p.edgeIds!.length === 0 && p.flow && (p.dropM as number) < 3) throw new Error(`level piste with an arrow: ${p.id}`);
     }
