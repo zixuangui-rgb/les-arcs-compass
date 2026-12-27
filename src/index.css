@@ -1,16 +1,316 @@
 @import "tailwindcss";
 
-:root {
-  --bg-parchment: #F7F4EE;
-  --ink-slate: #17212B;
-  --accent-aiguille: #D95D39;
+/*
+ * ArcCompass design tokens. Spec: docs/04-design-system.md
+ *
+ * `static` emits every variable, because SVG icons and the map read them
+ * through var() where Tailwind cannot see the usage.
+ */
+@theme static {
+  /* Tailwind's stock palette, type scale and blurs are switched off on purpose:
+     `text-gray-400`, `text-sm` or `backdrop-blur-md` must not compile into
+     anything. tests/design-tokens.test.ts turns that silence into a failure. */
+  --color-*: initial;
+  --text-*: initial;
+  --blur-*: initial;
+
+  --color-white: #ffffff;
+  --color-parchment: #f6f2e9;
+  --color-surface: #ffffff;
+  --color-sunken: #efeae0;
+
+  --color-ink: #16202a;
+  --color-granite: #4e5b68;
+
+  /* `line` is decorative. `line-strong` outlines controls (>= 3:1). */
+  --color-line: #d9d0bf;
+  --color-line-strong: #857c6c;
+
+  --color-pine: #1e5641;
+  --color-pine-deep: #17432f;
+  --color-pine-wash: #e7ede4;
+
+  /* Highlights only. Too close to a red piste to appear on the map. */
+  --color-terracotta: #af3d1c;
+
+  /* Difficulty only. Never for buttons, status or squads. */
+  --color-piste-green: #1b7a43;
+  --color-piste-blue: #1560bd;
+  --color-piste-red: #c42b2b;
+  --color-piste-black: #1c232b;
+  --color-piste-natur: #a66314;
+  --color-piste-casing: #ffffff;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Noto Sans CJK SC",
+    "Microsoft YaHei", system-ui, sans-serif;
+
+  /* Five steps, 13px is the floor. */
+  --text-micro: 0.8125rem;
+  --text-micro--line-height: 1.125rem;
+  --text-label: 0.9375rem;
+  --text-label--line-height: 1.25rem;
+  --text-body: 1.0625rem;
+  --text-body--line-height: 1.625rem;
+  --text-title: 1.25rem;
+  --text-title--line-height: 1.75rem;
+  --text-display: 1.375rem;
+  --text-display--line-height: 1.875rem;
+
+  --radius-paper: 0.75rem;
+  --radius-sheet: 1.125rem;
+
+  --shadow-paper: 0 1px 2px rgb(74 56 32 / 0.1), 0 2px 8px rgb(74 56 32 / 0.08);
+  --shadow-sheet: 0 -1px 0 rgb(74 56 32 / 0.1), 0 -8px 28px rgb(74 56 32 / 0.14);
+
+  /* Fast start, long settle, no overshoot. */
+  --ease-settle: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-html, body, #root {
-  height: 100%;
+@layer base {
+  :root {
+    color-scheme: light;
+    --dur-press: 90ms;
+    --dur-sheet: 220ms;
+    /* Two hairline weaves at unrelated angles read as paper fibre. */
+    --paper-grain:
+      repeating-linear-gradient(17deg, rgb(120 92 52 / 0.022) 0 1px, transparent 1px 5px),
+      repeating-linear-gradient(103deg, rgb(120 92 52 / 0.018) 0 1px, transparent 1px 7px);
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+  }
+
+  body {
+    background-color: var(--color-parchment);
+    background-image: var(--paper-grain);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+    overscroll-behavior: none;
+  }
+
+  button,
+  label,
+  summary,
+  a {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button:not(:disabled),
+  label:has(input:not(:disabled)) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-contrast: more) {
+    :root {
+      --color-parchment: #ffffff;
+      --color-sunken: #e5e5e5;
+      --color-ink: #000000;
+      --color-granite: #16202a;
+      --color-line: #4e5b68;
+      --color-line-strong: #16202a;
+      --paper-grain: none;
+    }
+  }
+}
+
+/* ---------- Numbers ---------- */
+
+/* Every altitude, time and distance. */
+@utility tnum {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* ---------- Safe areas ---------- */
+
+@utility safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+@utility safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@utility safe-x {
+  padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+}
+
+/* ---------- Paper surfaces ---------- */
+
+@utility paper-grain {
+  background-image: var(--paper-grain);
+}
+
+@utility paper-card {
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-paper);
+  box-shadow: var(--shadow-paper);
+}
+
+/* A label pasted onto the map: opaque, so text never depends on terrain. */
+@utility paper-pill {
+  display: inline-flex;
+  height: 2.5rem;
+  align-items: center;
+  gap: 0.375rem;
+  padding-inline: 0.625rem;
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-line-strong);
+  border-radius: 0.625rem;
+  box-shadow: var(--shadow-paper);
+  white-space: nowrap;
+}
+
+@utility paper-sheet {
+  background-color: var(--color-parchment);
+  background-image: var(--paper-grain);
+  border-top: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+  box-shadow: var(--shadow-sheet);
+}
+
+/* ---------- Interaction ---------- */
+
+@utility press {
+  transition:
+    transform var(--dur-press) ease-out,
+    background-color var(--dur-press) ease-out;
+  &:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+}
+
+@utility sheet-rise {
+  animation: sheet-rise var(--dur-sheet) var(--ease-settle);
+}
+
+@utility fade-in {
+  animation: fade-in 160ms ease-out;
+}
+
+@utility sheet-resize {
+  transition: height var(--dur-sheet) var(--ease-settle);
+}
+
+/* <input type="checkbox" role="switch" class="switch"> inside a 56px label. */
+@utility switch {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 3.25rem;
+  height: 2rem;
   margin: 0;
-  background-color: var(--bg-parchment);
-  color: var(--ink-slate);
-  font-family: 'Plus Jakarta Sans', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
-  -webkit-font-smoothing: antialiased;
+  border-radius: 1rem;
+  background-color: var(--color-line-strong);
+  transition: background-color var(--dur-sheet) var(--ease-settle);
+  &::before {
+    content: "";
+    position: absolute;
+    top: 0.1875rem;
+    left: 0.1875rem;
+    width: 1.625rem;
+    height: 1.625rem;
+    border-radius: 50%;
+    background-color: var(--color-white);
+    transition: transform var(--dur-sheet) var(--ease-settle);
+  }
+  &:checked {
+    background-color: var(--color-pine);
+  }
+  &:checked::before {
+    transform: translateX(1.25rem);
+  }
+}
+
+@keyframes sheet-rise {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ---------- Shell and desktop desk ---------- */
+
+@layer components {
+  .shell-room {
+    height: 100vh;
+    height: 100dvh;
+  }
+
+  .shell-frame {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    overflow: hidden;
+    background-color: var(--color-parchment);
+  }
+
+  .shell-desk {
+    display: none;
+  }
+
+  /* 960px keeps portrait tablets, and the height test keeps phones in
+     landscape, on the full-screen layout. */
+  @media (min-width: 960px) and (min-height: 600px) {
+    .shell-room {
+      display: grid;
+      grid-template-columns: minmax(0, 30rem) auto;
+      justify-content: center;
+      align-items: center;
+      gap: clamp(1.5rem, 5vw, 5rem);
+      padding: clamp(1rem, 3vw, 2rem);
+    }
+
+    .shell-frame {
+      width: 390px;
+      height: min(844px, calc(100dvh - 4rem));
+      border: 1px solid var(--color-line);
+      border-radius: 1.5rem;
+      box-shadow:
+        0 1px 2px rgb(74 56 32 / 0.12),
+        0 18px 48px rgb(74 56 32 / 0.16);
+    }
+
+    .shell-desk {
+      display: block;
+      max-height: calc(100dvh - 4rem);
+      overflow-x: hidden;
+      overflow-y: auto;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
 }

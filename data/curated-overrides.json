@@ -1,0 +1,551 @@
+{
+  "$comment": "人工核查数据。改动后运行 pnpm build:graph && pnpm test。名称必须与 OSM 完全一致，写错会让构建失败。",
+  "sourceDate": "2026-12-27",
+  "pedestrianDownLifts": {
+    "source": "Gate 1 综合裁决白名单。绝不从 OSM oneway 推导：Varet 在 OSM 里是 oneway=yes 却可下行，吊椅 Cachette 是 oneway=no 却不可。",
+    "names": [
+      "Aiguille Rouge",
+      "Varet",
+      "Transarc I",
+      "Transarc II",
+      "Cabriolet",
+      "Dahu",
+      "Télévillage",
+      "Funiculaire Les Arcs' Express"
+    ]
+  },
+  "liftClosing": {
+    "source": "lesarcs.com（冬季常规时间，经 Gate 1 综合裁决与任务书转录，未附具体页面 URL；以当日站牌为准）",
+    "verified": {
+      "Aiguille Rouge": "15:35",
+      "Varet": "16:05",
+      "Arcabulle": "16:20",
+      "Bois de l'Ours": "16:20",
+      "Plagnettes": "16:20",
+      "Comborcière": "16:25"
+    },
+    "defaultClosesAt": "16:15"
+  },
+  "liftMinutes": {
+    "Funiculaire Les Arcs' Express": 7
+  },
+  "navette": {
+    "source": "Gate 1 综合裁决：以 Arc 1600 Gare Routière 为中枢的两条线。1800 与 2000 之间没有直达车；Villaroger 与 Peisey-Vallandry 没有到 1600 的免费班车。站点精确位置没有核实。",
+    "links": [
+      {
+        "from": "arc-1600-front",
+        "to": "arc-1800-mille8",
+        "minutes": 18
+      },
+      {
+        "from": "arc-1600-front",
+        "to": "arc-1950",
+        "minutes": 22
+      },
+      {
+        "from": "arc-1600-front",
+        "to": "arc-2000-bowl",
+        "minutes": 26
+      },
+      {
+        "from": "arc-1950",
+        "to": "arc-2000-bowl",
+        "minutes": 6
+      }
+    ]
+  },
+  "walks": [
+    {
+      "from": "ucpa-1600",
+      "to": "arc-1600-front",
+      "lengthM": 420,
+      "minutes": 7,
+      "minutesBack": 17,
+      "note": "Arc 1600 Gare Routière ↔ UCPA 步行"
+    }
+  ],
+  "walksComment": "任务书给的是 420 m、约 7 分钟。DEM 显示 UCPA 坐标比 Gare Routière 高约 105 m，所以上坡方向按平路 7 分钟 + 每 10 m 爬升 1 分钟留到 17 分钟。实测后改 minutesBack 即可。",
+  "transfers": [
+    {
+      "from": "lift:Aiguille Rouge:top",
+      "to": "osm:619485260",
+      "twoWay": false,
+      "why": "下缆车后要往上走一小段才到雪道起点。DEM 显示是上坡，所以记为步行而不是雪道。"
+    },
+    {
+      "from": "lift:Arpette:top",
+      "to": "osm:636852042",
+      "twoWay": false,
+      "why": "下缆车后要往上走一小段才到雪道起点。DEM 显示是上坡，所以记为步行而不是雪道。"
+    },
+    {
+      "from": "lift:Grizzly:top",
+      "to": "osm:1687765696",
+      "twoWay": false,
+      "why": "下缆车后要往上走一小段才到雪道起点。DEM 显示是上坡，所以记为步行而不是雪道。"
+    },
+    {
+      "from": "lift:Clocheret:top",
+      "to": "osm:9935655826",
+      "twoWay": false,
+      "why": "下缆车后要往上走一小段才到雪道起点。DEM 显示是上坡，所以记为步行而不是雪道。"
+    },
+    {
+      "from": "lift:Derby:top",
+      "to": "osm:2226939862",
+      "twoWay": false,
+      "why": "下缆车后要往上走一小段才到雪道起点。DEM 显示是上坡，所以记为步行而不是雪道。"
+    },
+    {
+      "from": "lift:Varet:top",
+      "to": "lift:Aiguille Rouge:bottom",
+      "twoWay": true,
+      "why": "Varet 与 Aiguille Rouge 两段缆车之间的步行换乘。"
+    },
+    {
+      "from": "lift:Cabriolet:top",
+      "to": "lift:Varet:bottom",
+      "twoWay": true,
+      "why": "Arc 2000 雪前：Cabriolet 上站到 Varet 下站。"
+    },
+    {
+      "from": "lift:Transarc II:top",
+      "to": "osm:1683961922",
+      "twoWay": true,
+      "why": "Transarc II 出站到 Col de la Chal 雪道起点。"
+    },
+    {
+      "from": "osm:7649609248",
+      "to": "osm:611063798",
+      "twoWay": false,
+      "why": "Vallandry 缆车上站平台：La Forêt 上段到下段。",
+      "grade": "blue"
+    },
+    {
+      "from": "osm:7649609248",
+      "to": "lift:Vallandry:top",
+      "twoWay": true,
+      "why": "La Forêt 上段末端到 Vallandry 缆车上站。"
+    },
+    {
+      "from": "lift:Vallandry:top",
+      "to": "osm:611063798",
+      "twoWay": false,
+      "why": "Vallandry 缆车上站到 La Forêt 下段起点。",
+      "grade": "blue"
+    },
+    {
+      "from": "osm:6778878305",
+      "to": "osm:632795476",
+      "twoWay": false,
+      "why": "Marsupilami 末端并入 Grands Mélèzes。",
+      "grade": "red"
+    },
+    {
+      "from": "osm:3415775321",
+      "to": "hub:arc-1950",
+      "twoWay": false,
+      "why": "Arc 1950 村内：村下方雪道末端走回村口。"
+    },
+    {
+      "from": "osm:2299498373",
+      "to": "osm:10773641289",
+      "twoWay": false,
+      "why": "Arc 2000 雪前：无名蓝道末端并入旁边 26 m 的 Réservoir，再滑到 Saint-Jacques / Varet 下站。"
+    },
+    {
+      "from": "osm:2299498373",
+      "to": "lift:Lanchettes:bottom",
+      "twoWay": false,
+      "why": "Arc 2000 雪前：雪道末端到 Lanchettes 吊椅下站。"
+    },
+    {
+      "from": "osm:9911315967",
+      "to": "lift:Villaroger:bottom",
+      "twoWay": false,
+      "why": "Villaroger 雪前：Pré 末端到厢式缆车下站。"
+    },
+    {
+      "from": "osm:612972886",
+      "to": "osm:5407590610",
+      "twoWay": false,
+      "why": "Arpette 末端横过 Mont-Blanc 雪道，接上经过 UCPA 上方的连接道，省去从 1600 村口扛板上坡。",
+      "hazard": "mont-blanc-crossing"
+    },
+    {
+      "from": "lift:Varet:bottom",
+      "to": "lift:Saint-Jacques:bottom",
+      "twoWay": true,
+      "why": "Arc 2000 雪前：Varet 下站与 Saint-Jacques 下站同在一片平雪面，相距约 55 m。"
+    },
+    {
+      "from": "lift:Lanchettes:bottom",
+      "to": "lift:Cabriolet:top",
+      "twoWay": true,
+      "why": "Arc 2000 雪前：Lanchettes 下站到 Cabriolet 上站。没有它，蓝道滑到 Lanchettes 下站就出不来。"
+    }
+  ],
+  "hazards": [
+    {
+      "id": "vallee-de-larc-slip",
+      "pistes": [
+        "Vallée de l'Arc 1"
+      ],
+      "flat": "possible",
+      "note": "有缓坡，单板可能要单脚蹬一段。过了 Arc 1950 会一路落到谷底的 Comborcière，离家更远；15:00 以后想回 1600，就在 1950 停下坐 Bois de l'Ours。",
+      "evidence": "OSM：该道从 2182 m 落到 1826 m，经过 1950 后只通向 Comborcière / Pré-Saint-Esprit 下站。平缓来自任务书的人工标注；DEM 平均坡度约 14%，所以标 possible 而不是 yes。"
+    },
+    {
+      "id": "vallee-de-larc-upper",
+      "pistes": [
+        "Vallée de l'Arc 2",
+        "Vallée de l'Arc 3"
+      ],
+      "flat": "possible",
+      "note": "这条道很长，中间有缓坡，单板可能要单脚蹬一段。",
+      "evidence": "任务书人工标注；DEM 平均坡度约 11%。"
+    },
+    {
+      "id": "col-de-la-chal-ridge",
+      "pistes": [
+        "Col de la Chal"
+      ],
+      "flat": "yes",
+      "note": "垭口开阔迎风，中间一段几乎是平的，单板要准备单脚蹬。起风或起雾时别在这里停留。",
+      "evidence": "DEM：2455 m → 2450 m，306 m 几乎无落差；位于山脊鞍部。"
+    },
+    {
+      "id": "courbaton-flat",
+      "pistes": [
+        "Bois de Saule"
+      ],
+      "flat": "yes",
+      "note": "这段走的是 Route de Courbaton 林道，窄而平，单板可能要走路。它一路落到 1600 村下方，离线图不含缆索铁路中途站，请勿滑下 1600 村口以下林道。",
+      "evidence": "OSM：Route de Courbaton 是路名，雪道牌子上的名字是 Bois de Saule（piste:name）。DEM：林道起始 231 m 只落 7 m；全线落到 1215 m，低于 Arc 1600。缆索铁路中途站不在图里，所以图上从那里没有回程。"
+    },
+    {
+      "id": "varet-transfer",
+      "lifts": [
+        "Varet"
+      ],
+      "note": "到顶后去 Aiguille Rouge 要步行换乘。只来看风景的人别跟着人群滑出站外：外面有红道、黑道和未压雪的坡。",
+      "evidence": "OSM：Varet 上站到 Aiguille Rouge 下站约 60 m；上站附近接红道 Arandelières。同处也有蓝道 Vallée de l'Arc 3，所以只提醒观景者，不说「只有黑红道」。"
+    },
+    {
+      "id": "aiguille-rouge-wind",
+      "lifts": [
+        "Aiguille Rouge"
+      ],
+      "note": "大风时常停运，上行末班 15:35，下行末班没有核实。不滑黑道的人只能坐它下来：上去之前先问工作人员最后一趟几点下来。",
+      "evidence": "上行末班来自 liftClosing；大风停运是双评审 Gate 2 要求的提醒，没有统计数据。图上峰顶只有黑道和未压雪道往下。"
+    },
+    {
+      "id": "cachette-ridge-backside",
+      "lifts": [
+        "Cachette"
+      ],
+      "note": "到顶后留在压雪道上。东边更高处就是山脊，翻过去是 Comborcière 一侧的陡坡，不是回 1600 的路。",
+      "evidence": "DEM：上站约 2162 m，山脊在其东约 600 m（约 2334 m），之后向 1831 m 谷底陡降。任务书写作「上站背面陡降」，但上站本身在山脊西侧，所以改写为与高程相符的说法。"
+    },
+    {
+      "id": "comborciere-top-backside",
+      "lifts": [
+        "Comborcière"
+      ],
+      "note": "上站就在山脊上。往 1600 走西侧；背面的 Comborcière 和 Malgovert 是黑道或未压雪的坡。",
+      "evidence": "OSM：同名黑道 / 未压雪道与 Malgovert 都从上站附近出发；DEM 上站 2304 m。"
+    },
+    {
+      "id": "mont-blanc-crossing",
+      "note": "这里要横过 Mont-Blanc 雪道。先停在边上，看清上方来人再过。",
+      "evidence": "人工换乘：Arpette 末端到 UCPA 上方连接道，约 39 m，横穿 Mont-Blanc 雪道。"
+    }
+  ],
+  "hubs": [
+    {
+      "id": "ucpa-1600",
+      "name": "UCPA Les Arcs 1600",
+      "shortName": "UCPA 1600",
+      "lat": 45.5981,
+      "lon": 6.799,
+      "hasNavette": false,
+      "meetup": true,
+      "meetSpot": "UCPA 正门口",
+      "note": "到 Gare Routière 步行约 420 m；去程下坡，回程上坡。",
+      "links": [
+        "osm:5407590931"
+      ],
+      "roadAccess": true
+    },
+    {
+      "id": "arc-1600-front",
+      "name": "Arc 1600 中心 / 缆索火车站",
+      "shortName": "Arc 1600",
+      "lat": 45.5955,
+      "lon": 6.7945,
+      "hasNavette": true,
+      "meetup": true,
+      "meetSpot": "Mont-Blanc 吊椅下站旁",
+      "note": null,
+      "links": [
+        "lift:Cachette:bottom",
+        "lift:Mont-Blanc:bottom",
+        "lift:Combettes:bottom",
+        "lift:Funiculaire Les Arcs' Express:top"
+      ],
+      "roadAccess": true
+    },
+    {
+      "id": "arc-1800-mille8",
+      "name": "Arc 1800 · Villards / Mille8",
+      "shortName": "Arc 1800",
+      "lat": 45.5725,
+      "lon": 6.7805,
+      "hasNavette": true,
+      "meetup": true,
+      "meetSpot": "Villards 厢式缆车下站门口",
+      "note": null,
+      "links": [
+        "lift:Transarc I:bottom",
+        "lift:Villards:bottom",
+        "lift:Vagère:bottom",
+        "lift:Dahu:bottom"
+      ],
+      "roadAccess": true
+    },
+    {
+      "id": "arc-1950",
+      "name": "Arc 1950 村口",
+      "shortName": "Arc 1950",
+      "lat": 45.5726,
+      "lon": 6.826,
+      "hasNavette": true,
+      "meetup": true,
+      "meetSpot": "Marmottes 吊椅下站旁",
+      "note": null,
+      "links": [
+        "lift:Bois de l'Ours:bottom",
+        "lift:Marmottes:bottom",
+        "lift:Cabriolet:bottom"
+      ],
+      "roadAccess": true
+    },
+    {
+      "id": "arc-2000-bowl",
+      "name": "Arc 2000 高山雪碗",
+      "shortName": "Arc 2000",
+      "lat": 45.5693,
+      "lon": 6.8283,
+      "hasNavette": true,
+      "meetup": true,
+      "meetSpot": "Varet 厢式缆车下站门口",
+      "note": "班车站的准确位置没有核实，可能在村里，离雪碗有几百米。先问人。",
+      "links": [
+        "lift:Varet:bottom",
+        "lift:Saint-Jacques:bottom"
+      ],
+      "briefed": {
+        "lat": 45.5685,
+        "lon": 6.8295,
+        "reason": "原坐标在 Varet 下站东南约 150 m、高约 25 m 的坡上，和「Varet 下站门口」这个汇合点对不上，还让 Varet 与 Saint-Jacques 之间绕行约 550 m。改到 Varet 下站前的平雪面。"
+      },
+      "roadAccess": true
+    },
+    {
+      "id": "col-de-la-chal",
+      "name": "Col de la Chal 观景鞍部",
+      "shortName": "Col de la Chal",
+      "lat": 45.5505,
+      "lon": 6.811,
+      "hasNavette": false,
+      "meetup": true,
+      "meetSpot": "Transarc II 上站门口",
+      "note": "迎风。天气不好就换到村里碰头。",
+      "links": [
+        "lift:Transarc II:top",
+        "lift:Arcabulle:top",
+        "lift:Plagnettes:top"
+      ],
+      "briefed": {
+        "lat": 45.5605,
+        "lon": 6.811,
+        "reason": "原坐标落在 Plan-Vert 雪道中段（DEM 2353 m）。OSM 的 Col de la Chal 雪道起点和 Transarc II、Arcabulle、Plagnettes 三部缆车上站都在 45.5505 附近（约 2530 m），看起来是纬度错了一位。"
+      },
+      "roadAccess": false
+    },
+    {
+      "id": "plan-peisey",
+      "name": "Peisey-Vallandry / Vanoise Express 站",
+      "shortName": "Plan Peisey",
+      "lat": 45.5511,
+      "lon": 6.7632,
+      "hasNavette": false,
+      "meetup": true,
+      "meetSpot": "Vanoise Express 站门口",
+      "note": "没有到 1600 的免费班车。",
+      "links": [
+        "lift:Télévillage:top",
+        "lift:Peisey:bottom"
+      ],
+      "briefed": {
+        "lat": 45.5558,
+        "lon": 6.7652,
+        "reason": "原坐标是 Vallandry 的 Grizzly / Vallandry 缆车下站。名称里的 Vanoise Express 站在 OSM 中位于 45.5511, 6.7632。汇合点必须和名字指的是同一栋建筑。"
+      },
+      "roadAccess": true
+    },
+    {
+      "id": "aiguille-rouge-summit",
+      "name": "Aiguille Rouge 红针峰顶 3226m",
+      "shortName": "Aiguille Rouge 峰顶",
+      "lat": 45.5519,
+      "lon": 6.8487,
+      "hasNavette": false,
+      "meetup": false,
+      "meetSpot": "缆车上站观景台",
+      "note": "缆车上站约 3190 m，到峰顶还有一小段步行。",
+      "links": [
+        "lift:Aiguille Rouge:top"
+      ],
+      "roadAccess": false
+    },
+    {
+      "id": "villaroger-base",
+      "name": "Villaroger 山谷底 1200m",
+      "shortName": "Villaroger",
+      "lat": 45.5947,
+      "lon": 6.8645,
+      "hasNavette": false,
+      "meetup": false,
+      "meetSpot": "Villaroger 厢式缆车下站",
+      "note": "没有到 1600 的免费班车，午后别来。",
+      "links": [
+        "lift:Villaroger:bottom"
+      ],
+      "roadAccess": true
+    }
+  ],
+  "zones": [
+    {
+      "id": "zone-1600",
+      "name": "Arc 1600 · 家",
+      "side": "front",
+      "lat": 45.592,
+      "lon": 6.8,
+      "memory": "你住在这里。门口是 Mont-Blanc 和 Cachette 两部吊椅。",
+      "wayHome": "看到 Mont-Blanc 或 Arpette 的蓝牌子就能往家滑。"
+    },
+    {
+      "id": "zone-1800",
+      "name": "Arc 1800",
+      "side": "front",
+      "lat": 45.5705,
+      "lon": 6.79,
+      "memory": "和 1600 在山的同一面，最大的村子，坡最宽。",
+      "wayHome": "滑回 1600，或坐 Navette 约 18 分钟。"
+    },
+    {
+      "id": "zone-peisey",
+      "name": "Peisey-Vallandry",
+      "side": "peisey",
+      "lat": 45.5525,
+      "lon": 6.78,
+      "memory": "树林里的雪道，天气差时视线更好。",
+      "wayHome": "要先坐缆车翻回 1800。这里没有到 1600 的免费班车。"
+    },
+    {
+      "id": "zone-2000",
+      "name": "Arc 1950 / 2000",
+      "side": "back",
+      "lat": 45.5665,
+      "lon": 6.823,
+      "memory": "在山脊另一面。回家要坐缆车翻过来，或者坐 Navette。",
+      "wayHome": "Bois de l'Ours 上山再接 Arpette；晚了就在 1950 或 2000 坐 Navette。"
+    },
+    {
+      "id": "zone-aiguille-rouge",
+      "name": "Aiguille Rouge",
+      "side": "back",
+      "lat": 45.5575,
+      "lon": 6.8445,
+      "memory": "最高处 3226 m。可以坐缆车上去看，再坐缆车下来。",
+      "wayHome": "先坐缆车下到 Arc 2000，再按后山的办法回家。"
+    },
+    {
+      "id": "zone-villaroger",
+      "name": "Villaroger",
+      "side": "villaroger",
+      "lat": 45.5905,
+      "lon": 6.857,
+      "memory": "离家最远的谷底，要连坐几部缆车才出得来。",
+      "wayHome": "先坐缆车回到 Arc 2000 一侧。这里没有到 1600 的免费班车，午后别来。"
+    }
+  ],
+  "sideBoundaries": {
+    "$comment": "山脊线 [lat, lon]，由南到北：Aiguille Rousse、Aiguille Grive、Grand Renard、Dents du Peigne、Arpette、Fond Blanc、Signal des Têtes。以东为后山。",
+    "ridge": [
+      [
+        45.526,
+        6.7966
+      ],
+      [
+        45.5429,
+        6.7966
+      ],
+      [
+        45.5495,
+        6.804
+      ],
+      [
+        45.5529,
+        6.8044
+      ],
+      [
+        45.5605,
+        6.806
+      ],
+      [
+        45.569,
+        6.8085
+      ],
+      [
+        45.5717,
+        6.8118
+      ],
+      [
+        45.5757,
+        6.8138
+      ],
+      [
+        45.5814,
+        6.8155
+      ],
+      [
+        45.5852,
+        6.813
+      ],
+      [
+        45.588,
+        6.815
+      ],
+      [
+        45.616,
+        6.817
+      ]
+    ],
+    "peiseyMaxLat": 45.5595,
+    "villaroger": {
+      "minLat": 45.5832,
+      "minLon": 6.8425
+    }
+  },
+  "info": {
+    "pisteRescuePhone": "+33 (0)4 79 07 85 66",
+    "emergencyPhone": "112",
+    "ucpaPhone": "+33 (0)1 80 30 12 30",
+    "ucpaAddress": "57 route des Écureuils, Arc 1600",
+    "navetteNote": "免费班车冬季约 07:00–21:30/23:00，20–30 分钟一班，以站牌为准。",
+    "statusNote": "按冬季常规路线计算，今天开没开不知道。以现场指示牌和工作人员为准。"
+  },
+  "transfersComment": "只依据 OSM 几何与 DEM 列出，未经现场核对。上限 250 m。osm:<id> 是雪道上的 OSM 节点。"
+}
